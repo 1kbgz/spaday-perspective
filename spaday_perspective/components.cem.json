@@ -57,6 +57,14 @@
                 "text": "boolean"
               },
               "description": "Whether the settings sidebar is open."
+            },
+            {
+              "name": "copyMethod",
+              "type": {
+                "text": "string"
+              },
+              "default": "\"plugin\"",
+              "description": "The Perspective ExportMethod that Ctrl+C and Cmd+C in a grid pass to the viewer's copy. plugin copies the plugin's own rendering of the selection, or of the whole view when nothing is selected; a -selected method such as csv-selected rejects instead when nothing is selected. Read at each keypress; unset restores the default."
             }
           ],
           "events": [

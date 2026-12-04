@@ -320,9 +320,11 @@ panel = PerspectiveViewer(
 )
 ```
 
-Select cells and press Ctrl+C / Cmd+C to copy them as CSV. A button outside the grid copies the
-same selection with `Invoke(by_id("workspace"), "copy", {"method": "csv-selected"})`, and the whole
-view with `copy` and no options; see [Methods](reference.md#methods).
+Select cells and press Ctrl+C / Cmd+C to copy them as the grid shows them, tab-separated. Pass
+`copy_method="csv-selected"` to `PerspectiveViewer` to copy CSV with a header row instead, or any
+other Perspective `ExportMethod`. A button outside the grid copies the selection with
+`Invoke(by_id("workspace"), "copy", {"method": "csv-selected"})`, and the whole view with `copy`
+and no options; see [Methods](reference.md#methods).
 
 ## Persist user-edited layouts
 

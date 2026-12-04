@@ -2,11 +2,16 @@
 import { restoreDefine } from "./define-guard.js";
 import perspective from "@perspective-dev/client";
 import type {
+  ExportMethod,
   HTMLPerspectiveViewerElement,
   PerspectiveViewerElementExt,
 } from "@perspective-dev/viewer";
 import PERSPECTIVE_THEMES from "@perspective-dev/viewer/dist/css/themes.css";
-import { installClipboard, type ClipboardViewer } from "./clipboard.js";
+import {
+  DEFAULT_COPY_METHOD,
+  installClipboard,
+  type ClipboardViewer,
+} from "./clipboard.js";
 import { ICON_STYLES } from "./icons.js";
 import { errorMessage, sameConfig, validateConfig } from "./config.js";
 import {
@@ -234,6 +239,7 @@ const PROPERTIES = [
   "autopause",
   "throttle",
   "settings",
+  "copyMethod",
 ];
 
 let stylesInjected = false;
@@ -320,6 +326,7 @@ class PerspectivePanel extends HTMLElement {
   #queue: Promise<unknown> = Promise.resolve();
   #retainedPanelConfigsByTable = new Map<string, PanelConfig>();
   #clipboard: ReturnType<typeof installClipboard> | null = null;
+  #copyMethod: ExportMethod = DEFAULT_COPY_METHOD;
   #pendingCommandSchema: Parameters<
     HTMLPerspectiveViewerElement["setCommandSchema"]
   > | null = null;
@@ -379,7 +386,11 @@ class PerspectivePanel extends HTMLElement {
         });
       }
     }
-    this.#clipboard ??= installClipboard(this, this.#viewer);
+    this.#clipboard ??= installClipboard(
+      this,
+      this.#viewer,
+      () => this.#copyMethod,
+    );
     this.#followPageMode();
     this.#apply();
   }
@@ -606,6 +617,15 @@ class PerspectivePanel extends HTMLElement {
   }
   get throttle(): number | null {
     return this.#throttle;
+  }
+
+  /** The `ExportMethod` Ctrl+C and Cmd+C in a grid pass to the viewer's `copy`; unset restores
+   * the default, `plugin`. Read at each keypress, so it restores nothing when set. */
+  set copyMethod(method: ExportMethod | null) {
+    this.#copyMethod = method ?? DEFAULT_COPY_METHOD;
+  }
+  get copyMethod(): ExportMethod {
+    return this.#copyMethod;
   }
 
   set settings(open: boolean) {

@@ -14,6 +14,7 @@ class; both imports serialize to the same tag. The wrapper manages a multi-panel
 | `autopause` | `bool`      | Pause rendering while not visible (on by default).                       |
 | `throttle`  | `int`       | Render throttle in milliseconds; unset restores adaptive throttling.     |
 | `settings`  | `bool`      | Whether the settings sidebar is open.                                    |
+| `copy_method` | `str`     | The `ExportMethod` Ctrl+C / Cmd+C in a grid copies with; `plugin` by default. See [Methods](#methods). |
 
 ```{eval-rst}
 .. autoclass:: spaday_perspective.PerspectiveViewer
@@ -275,9 +276,15 @@ selected-view button calls `copy({"method": "csv-selected"})` and is disabled un
 selection when called, so later selection, focus or config changes do not alter what is written.
 Clicking a panel's body activates it, so a button outside the panel needs no focus tracking.
 
-Ctrl+C and Cmd+C inside a grid call `copy({"method": "csv-selected", "panel": <that grid>})`. The
-panel adds no selection guard, so Perspective's rejections are reported as `perspective-copy-error`
-with `{message, error}`; the application owns notifications. Inputs, editable content, and ordinary
+Ctrl+C and Cmd+C inside a grid call `copy({"method": <copy_method>, "panel": <that grid>})`.
+`copy_method` (`copyMethod` in JavaScript) is any `ExportMethod` and defaults to `plugin`: the
+Datagrid's own text for the selection, tab-separated and formatted as displayed with no header row,
+or for the whole view when nothing is selected. Set `copy_method="csv-selected"` for the selection
+as CSV with a header, which was the behavior through 0.10. It is read at each keypress, so changing
+it restores nothing, and unsetting it returns to the default. The panel adds no selection guard and
+no method list of its own, so Perspective's rejections (nothing selected for a `-selected` method,
+an unknown method, a denied clipboard) are reported as `perspective-copy-error` with
+`{message, error}`; the application owns notifications. Inputs, editable content, and ordinary
 browser text selections keep native copying.
 
 `agentConfig(config)`, `agentPrompt(prompt)` and `agentReset()` are the viewer's own methods for its

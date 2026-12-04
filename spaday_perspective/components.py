@@ -49,6 +49,13 @@ class PerspectivePanel(Component):
                 description="Render throttle in milliseconds; unset restores adaptive throttling.",
             ),
             PropertySchema(name="settings", kind="boolean", choices=(), default=None, description="Whether the settings sidebar is open."),
+            PropertySchema(
+                name="copyMethod",
+                kind="string",
+                choices=(),
+                default="plugin",
+                description="The Perspective ExportMethod that Ctrl+C and Cmd+C in a grid pass to the viewer's copy. plugin copies the plugin's own rendering of the selection, or of the whole view when nothing is selected; a -selected method such as csv-selected rejects instead when nothing is selected. Read at each keypress; unset restores the default.",
+            ),
         ),
         events=(
             "perspective-click",
@@ -80,6 +87,7 @@ class PerspectivePanel(Component):
         autopause: bool | None = None,
         throttle: float | None = None,
         settings: bool | None = None,
+        copyMethod: str | None = None,
         **props: Any,
     ) -> None:
         super().__init__(
@@ -93,6 +101,7 @@ class PerspectivePanel(Component):
                 "autopause": autopause,
                 "throttle": throttle,
                 "settings": settings,
+                "copyMethod": copyMethod,
             },
             **props,
         )

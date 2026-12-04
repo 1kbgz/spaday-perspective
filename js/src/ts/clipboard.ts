@@ -1,15 +1,24 @@
-import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
+import type {
+  ExportMethod,
+  HTMLPerspectiveViewerElement,
+} from "@perspective-dev/viewer";
 import { errorMessage } from "./config.js";
 
 export type ClipboardViewer = HTMLElement &
   Pick<HTMLPerspectiveViewerElement, "copy">;
 
-/** Ctrl+C and Cmd+C inside one of the host's grids copy that grid's selection through the
- * viewer's own `copy`, whose rejections (nothing selected, clipboard denied) are reported as
- * `perspective-copy-error`. Editable elements and native text selections keep their copying. */
+/** What Ctrl+C and Cmd+C copy unless the panel's `copyMethod` says otherwise: the plugin's own
+ * rendering of the selection, or of the whole view when nothing is selected. */
+export const DEFAULT_COPY_METHOD: ExportMethod = "plugin";
+
+/** Ctrl+C and Cmd+C inside one of the host's grids copy that grid through the viewer's own `copy`
+ * with the method current at the keypress. Its rejections (nothing selected, clipboard denied,
+ * unknown method) are reported as `perspective-copy-error`. Editable elements and native text
+ * selections keep their copying. */
 export function installClipboard(
   host: HTMLElement,
   viewer: ClipboardViewer,
+  method: () => ExportMethod,
 ): { dispose(): void } {
   const controller = new AbortController();
   const browser = host.ownerDocument.defaultView!;
@@ -43,7 +52,7 @@ export function installClipboard(
       if (!grid?.slot) return;
       event.preventDefault();
       event.stopPropagation();
-      viewer.copy({ method: "csv-selected", panel: grid.slot }).catch((error) =>
+      viewer.copy({ method: method(), panel: grid.slot }).catch((error) =>
         host.dispatchEvent(
           new CustomEvent("perspective-copy-error", {
             detail: { message: errorMessage(error), error },

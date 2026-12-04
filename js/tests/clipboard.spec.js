@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // `copy` and `export` are the viewer's own; these check the panel hands them through unchanged and
-// that its one addition, Ctrl+C / Cmd+C inside a grid, goes through the same `copy`.
+// that its one addition, Ctrl+C / Cmd+C inside a grid, goes through the same `copy` with the
+// panel's `copyMethod`.
 async function mount(page) {
   await page.goto("/dist/index.html");
   await page.evaluate(async () => {
@@ -157,14 +158,23 @@ test("copy rejects on denial and with nothing selected", async ({
 });
 
 for (const key of ["Control+c", "Meta+c"]) {
-  test(`${key} in a grid copies its selection as csv-selected`, async ({
+  test(`${key} in a grid copies its selection with the plugin method by default`, async ({
     page,
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await mount(page);
+    expect(
+      await page.evaluate(
+        () => document.querySelector("#copy-panel").copyMethod,
+      ),
+    ).toBe("plugin");
     await select(page);
-    const selection = await exported(page, "csv-selected");
+    const selection = await exported(page, "plugin");
+    // the Datagrid's own text for the selection: no header row, unlike CSV
+    expect(selection).toContain("AAPL");
+    expect(selection).not.toContain("NVDA");
+    expect(selection).not.toContain("symbol");
     await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
     await page.keyboard.press(key);
     await expect
@@ -174,7 +184,34 @@ for (const key of ["Control+c", "Meta+c"]) {
   });
 }
 
-test("Ctrl+C with nothing selected reports the viewer's rejection", async ({
+const setMethod = (page, method) =>
+  page.evaluate((method) => {
+    document.querySelector("#copy-panel").copyMethod = method;
+  }, method);
+
+test("copyMethod selects what the shortcut copies and null restores the default", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mount(page);
+  await select(page);
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  // read at the keypress: no reconnect or restore between changes
+  for (const method of ["csv-selected", "csv", null]) {
+    await setMethod(page, method);
+    const expected = await exported(page, method ?? "plugin");
+    await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
+    await page.keyboard.press("Control+c");
+    await expect.poll(clipboard).toBe(expected);
+  }
+  expect(
+    await page.evaluate(() => document.querySelector("#copy-panel").copyMethod),
+  ).toBe("plugin");
+  expect(await page.evaluate(() => window.copyErrors)).toEqual([]);
+});
+
+test("Ctrl+C with nothing selected follows the method: plugin copies the view, a -selected method is rejected", async ({
   page,
   context,
 }) => {
@@ -182,7 +219,6 @@ test("Ctrl+C with nothing selected reports the viewer's rejection", async ({
   await mount(page);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
   // focus the grid by selecting, then clear the selection
   await select(page);
   await page.evaluate(() =>
@@ -195,10 +231,42 @@ test("Ctrl+C with nothing selected reports the viewer's rejection", async ({
       ),
     )
     .toBe(false);
+  const view = await exported(page, "plugin");
+  expect(view).toContain("NVDA");
+  await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
+  await page.keyboard.press("Control+c");
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(view);
+  expect(await page.evaluate(() => window.copyErrors)).toEqual([]);
+
+  await setMethod(page, "csv-selected");
+  await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
   await page.keyboard.press("Control+c");
   await expect
     .poll(() => page.evaluate(() => window.copyErrors))
     .toEqual(["Nothing is selected"]);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "sentinel",
+  );
+  expect(errors).toEqual([]);
+});
+
+test("an unknown copyMethod is reported by the viewer, not thrown", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mount(page);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await select(page);
+  await setMethod(page, "spreadsheet");
+  await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
+  await page.keyboard.press("Control+c");
+  await expect
+    .poll(() => page.evaluate(() => window.copyErrors.length))
+    .toBe(1);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     "sentinel",
   );
@@ -225,7 +293,7 @@ test("reconnecting reinstalls exactly one keyboard handler", async ({
     };
   });
   await select(page, "NVDA");
-  const selection = await exported(page, "csv-selected");
+  const selection = await exported(page, "plugin");
   await page.keyboard.press("Control+c");
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))

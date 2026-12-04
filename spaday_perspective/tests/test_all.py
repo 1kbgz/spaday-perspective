@@ -37,6 +37,14 @@ def test_set_command_schema_is_a_method_and_the_event_is_declared():
     assert "setCommandSchema" in {member["name"] for member in manifest["modules"][0]["declarations"][0]["members"]}
 
 
+def test_copy_method_is_a_string_prop_with_a_snake_case_spelling():
+    assert PerspectivePanel(copy_method="csv-selected").to_node()["props"]["copyMethod"] == {"Str": "csv-selected"}
+    assert PerspectivePanel().to_node().get("props") is None
+    assert PerspectivePanel.schema is not None
+    prop = next(prop for prop in PerspectivePanel.schema.props if prop.name == "copyMethod")
+    assert (prop.kind, prop.default) == ("string", "plugin")
+
+
 def test_agent_and_config_default_methods_are_inherited_and_python_dispatchable():
     from spaday import Invoke, by_id, field, obj
 
