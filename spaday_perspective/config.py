@@ -104,6 +104,10 @@ def validate_config(config):
             _check(config[key], "boolean", f"config.{key}")
     if config.get("ws_url") is not None:
         _check(config["ws_url"], "string", "config.ws_url")
+    if config.get("ws_name") is not None:
+        _check(config["ws_name"], "string", "config.ws_name")
+        if config["ws_name"] == "local":
+            raise ValueError("config.ws_name: local is the page's own worker")
     if "default_architecture" in config and config["default_architecture"] not in ("server", "client-server"):
         raise ValueError("config.default_architecture: expected server or client-server")
     if "tables" in config:

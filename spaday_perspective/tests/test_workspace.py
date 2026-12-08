@@ -48,6 +48,12 @@ def test_current_layouts_are_stamped_and_keep_closed_channels():
     assert result["closed_channels"] is not layout["closed_channels"]
 
 
+def test_an_empty_workspace_migrates_with_its_empty_layout():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert migrate_layout({"layout": {}, "panels": {}}) == {"layout": {}, "panels": {}, "version": perspective.__version__}
+
+
 @pytest.mark.parametrize("layout", ["{bad json", "null", '["not a workspace"]', 7, None])
 def test_values_that_are_not_mappings_pass_through_unchanged(layout):
     assert migrate_layout(layout) is layout

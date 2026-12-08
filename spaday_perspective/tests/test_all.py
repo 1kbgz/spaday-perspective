@@ -37,6 +37,14 @@ def test_set_command_schema_is_a_method_and_the_event_is_declared():
     assert "setCommandSchema" in {member["name"] for member in manifest["modules"][0]["declarations"][0]["members"]}
 
 
+def test_copy_method_is_a_string_prop_with_a_snake_case_spelling():
+    assert PerspectivePanel(copy_method="csv-selected").to_node()["props"]["copyMethod"] == {"Str": "csv-selected"}
+    assert PerspectivePanel().to_node().get("props") is None
+    assert PerspectivePanel.schema is not None
+    prop = next(prop for prop in PerspectivePanel.schema.props if prop.name == "copyMethod")
+    assert (prop.kind, prop.default) == ("string", "plugin")
+
+
 def test_agent_and_config_default_methods_are_inherited_and_python_dispatchable():
     from spaday import Invoke, by_id, field, obj
 
@@ -50,6 +58,16 @@ def test_agent_and_config_default_methods_are_inherited_and_python_dispatchable(
     action = Invoke(by_id("workspace"), "agentConfig", obj({"url": "/chat", "docs": field("docs.body")})).to_dict()
     assert action["method"] == "agentConfig"
     assert Invoke(by_id("workspace"), "agentPrompt", field("prompt"), result="answer").to_dict()["result"] == "answer"
+
+
+def test_the_workspace_panel_toggle_is_inherited_and_python_dispatchable():
+    from spaday import Invoke, by_id
+
+    declaration = json.loads((Path(__file__).parent.parent / "components.cem.json").read_text(encoding="utf-8"))["modules"][0]["declarations"][0]
+    assert "toggleWorkspaceConfig" in {member["name"] for member in declaration["members"] if "inheritedFrom" in member}
+    assert PerspectivePanel.schema is not None
+    assert "perspective-toggle-workspace-settings" in PerspectivePanel.schema.events
+    assert Invoke(by_id("workspace"), "toggleWorkspaceConfig", True).to_dict()["method"] == "toggleWorkspaceConfig"
 
 
 def test_commands_example_authors_an_endpoint_action():

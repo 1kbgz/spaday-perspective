@@ -35,6 +35,8 @@ test("legacy workspace configs retain multiple tabs, sizing, and save shape", as
 }) => {
   await page.goto(PAGE);
   const result = await page.locator("#panel").evaluate(async (panel) => {
+    // the panel is defined once the viewer has loaded, which the page's `load` does not wait for
+    await customElements.whenDefined("perspective-panel");
     panel.config = {
       ...panel.config,
       layout: {

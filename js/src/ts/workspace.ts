@@ -1,11 +1,14 @@
 import perspective from "@perspective-dev/client";
 import type { Validator } from "@perspective-dev/client";
-import type { WorkspaceConfigUpdate } from "@perspective-dev/viewer";
+import type {
+  ViewerConfigInitial,
+  WorkspaceConfigUpdate,
+} from "@perspective-dev/viewer";
 import { errorMessage } from "./config.js";
 import type { Layout } from "@perspective-dev/viewer/dist/ts-rs/Layout.d.ts";
-import type { ViewerConfigInitial } from "@perspective-dev/viewer/dist/ts-rs/ViewerConfigInitial.d.ts";
+import type { WorkspaceLayout } from "@perspective-dev/viewer/dist/ts-rs/WorkspaceLayout.d.ts";
 
-export type { Layout };
+export type { Layout, WorkspaceLayout };
 
 export type PanelConfig = ViewerConfigInitial;
 
@@ -13,7 +16,7 @@ export type Workspace = Omit<
   WorkspaceConfigUpdate,
   "layout" | "panels" | "active"
 > & {
-  layout?: Layout | null;
+  layout?: WorkspaceLayout | null;
   panels?: Record<string, PanelConfig>;
   active?: string | null;
   retained_panel_configs_by_table?: Record<string, PanelConfig>;
@@ -124,12 +127,12 @@ export function migrateConfig(workspace: unknown, path: string): Workspace {
   return migrated.value;
 }
 
-/** Remove closed panels while retaining the selected tab and split proportions. */
-export function pruneLayout(
-  layout: Layout | null | undefined,
-  keep: Set<string>,
-): Layout | null {
-  if (!layout) return null;
+// a workspace with no panels saves its layout as `{}`
+function isTree(layout: WorkspaceLayout | null | undefined): layout is Layout {
+  return !!layout && "type" in layout;
+}
+
+function prune(layout: Layout, keep: Set<string>): Layout | null {
   if (layout.type === "tab-layout") {
     const selected = layout.tabs[layout.selected ?? 0];
     const tabs = layout.tabs.filter((id) => keep.has(id));
@@ -140,7 +143,7 @@ export function pruneLayout(
   const children: Layout[] = [];
   const sizes: number[] = [];
   layout.children.forEach((child, index) => {
-    const kept = pruneLayout(child, keep);
+    const kept = prune(child, keep);
     if (kept) {
       children.push(kept);
       sizes.push(layout.sizes[index]);
@@ -150,11 +153,27 @@ export function pruneLayout(
   return children.length ? { ...layout, children, sizes } : null;
 }
 
+/** Remove closed panels while retaining the selected tab and split proportions. */
+export function pruneLayout(
+  layout: WorkspaceLayout | null | undefined,
+  keep: Set<string>,
+): WorkspaceLayout | null {
+  if (!isTree(layout)) return layout ?? null;
+  return prune(layout, keep) ?? {};
+}
+
 export function tabStacks(
-  layout: Layout | null | undefined,
+  layout: WorkspaceLayout | null | undefined,
 ): Extract<Layout, { type: "tab-layout" }>[] {
-  if (!layout) return [];
+  if (!isTree(layout)) return [];
   return layout.type === "tab-layout"
     ? [layout]
     : layout.children.flatMap(tabStacks);
+}
+
+/** Whether a layout places any panel: neither `{}` nor a split with no children. */
+export function placesPanels(
+  layout: WorkspaceLayout | null | undefined,
+): layout is Layout {
+  return tabStacks(layout).length > 0;
 }

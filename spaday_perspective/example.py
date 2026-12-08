@@ -57,7 +57,7 @@ if IS_PYODIDE:
     perspective_server = None
     trades = None
 else:
-    perspective_server = perspective.Server()
+    perspective_server = perspective.Server(name="spaday-perspective example")
     perspective_client = perspective_server.new_local_client()
     trades = perspective_client.table(
         {
@@ -71,6 +71,14 @@ else:
         },
         index="id",
         name="trades",
+        metadata={
+            "description": "Simulated order flow, one row per trade.",
+            "columns": {
+                "quantity": {"description": "Shares traded."},
+                "price": {"description": "Execution price in USD."},
+                "venue": {"description": "Exchange MIC code."},
+            },
+        },
     )
 
 symbols = ("AAPL", "MSFT", "NVDA", "AMZN", "META")

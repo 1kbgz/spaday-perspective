@@ -67,6 +67,11 @@ export function validateConfig(value: unknown, validator?: Validator): void {
     if (key in value && typeof value[key] !== "boolean")
       throw new TypeError(`config.${key}: expected boolean`);
   if (value.ws_url != null) string(value.ws_url, "config.ws_url");
+  if (value.ws_name != null) {
+    string(value.ws_name, "config.ws_name");
+    if (value.ws_name === "local")
+      throw new TypeError("config.ws_name: local is the page's own worker");
+  }
   if (
     "default_architecture" in value &&
     !["server", "client-server"].includes(value.default_architecture as string)

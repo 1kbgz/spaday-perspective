@@ -159,6 +159,27 @@ trades.update(
 Connected viewers receive the update through Perspective's websocket. Do not copy bulk rows into a
 spaday store.
 
+## Describe tables and columns
+
+Name the server and describe its tables when you create them:
+
+```python
+server = perspective.Server(name="Trading")
+client = server.new_local_client()
+trades = client.table(
+    schema,
+    name="trades",
+    metadata={
+        "description": "One row per trade.",
+        "columns": {"price": {"description": "Execution price in USD."}},
+    },
+)
+```
+
+Descriptions are markdown and fixed for the life of the table. The viewer shows them in its
+workspace panel and column settings, and the agent reads them with the schema. Open the workspace
+panel with `Invoke(by_id("workspace"), "toggleWorkspaceConfig", True)`.
+
 ## Add a delete button to each row
 
 Create the source table with a unique index, set a command schema from a page script, and handle
@@ -320,9 +341,11 @@ panel = PerspectiveViewer(
 )
 ```
 
-Select cells and press Ctrl+C / Cmd+C to copy them as CSV. A button outside the grid copies the
-same selection with `Invoke(by_id("workspace"), "copy", {"method": "csv-selected"})`, and the whole
-view with `copy` and no options; see [Methods](reference.md#methods).
+Select cells and press Ctrl+C / Cmd+C to copy them as the grid shows them, tab-separated. Pass
+`copy_method="csv-selected"` to `PerspectiveViewer` to copy CSV with a header row instead, or any
+other Perspective `ExportMethod`. A button outside the grid copies the selection with
+`Invoke(by_id("workspace"), "copy", {"method": "csv-selected"})`, and the whole view with `copy`
+and no options; see [Methods](reference.md#methods).
 
 ## Persist user-edited layouts
 

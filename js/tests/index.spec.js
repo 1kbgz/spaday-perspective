@@ -221,7 +221,7 @@ test("re-dispatches viewer events and drives element options from props", async 
   expect(r.openedActive).toBe(true);
 });
 
-test("mirrors client-server tables into a local worker with the configured index", async ({
+test("mirrors client-server tables into the server's worker with the configured index", async ({
   page,
 }) => {
   test.setTimeout(120_000); // local engine boot (worker + wasm self-extraction) is slow cold
@@ -294,7 +294,7 @@ test("mirrors client-server tables into a local worker with the configured index
     }
     return { ...sizes, firstId, laterId };
   });
-  // the local indexed copy won the name lookup: one row per symbol
+  // the panel drew from the indexed mirror, not the server's table: one row per symbol
   expect(r.mirrored).toBe(5);
   // the plain-server panel still sees every trade on the websocket table
   expect(r.direct).toBeGreaterThanOrEqual(80);
@@ -557,7 +557,7 @@ test("fires perspective-ready once and perspective-error on failure", async ({
     };
     await good.save(); // drain the queue
     const bad = document.createElement("perspective-panel");
-    bad.config = { ws_url: "/does-not-exist" };
+    bad.config = { ws_url: "/does-not-exist", ws_name: "missing" };
     const errored = new Promise((resolve, reject) => {
       bad.addEventListener("perspective-error", resolve, { once: true });
       setTimeout(() => reject(new Error("no perspective-error in 30s")), 30000);
@@ -685,10 +685,13 @@ test("lends the same client and worker the panel itself uses", async ({
     document.body.appendChild(panel);
     await new Promise((resolve) => setTimeout(resolve, 3000));
     const afterPanel = await globalThis.__spadayPerspective.client(url);
+    const mirror = await globalThis.__spadayPerspective.mirror(url);
 
     return {
       sameClient: lent === again,
       sameWorker: worker === workerAgain,
+      sameMirror: mirror === (await globalThis.__spadayPerspective.mirror(url)),
+      names: [lent.get_name(), mirror.get_name(), worker.get_name()],
       panelSharesIt: lent === afterPanel,
       version: globalThis.__spadayPerspective.version,
       // the borrower can actually use it
@@ -697,9 +700,92 @@ test("lends the same client and worker the panel itself uses", async ({
   });
   expect(r.sameClient).toBe(true);
   expect(r.sameWorker).toBe(true);
+  expect(r.sameMirror).toBe(true);
+  // a panel config's `client` names one of these
+  expect(r.names).toEqual(["server", "server-mirror", "local"]);
   expect(r.panelSharesIt).toBe(true);
   expect(r.version).toMatch(/^\d+\.\d+\.\d+/);
   expect(r.tables).toContain("trades");
+});
+
+test("a second server on the page needs its own ws_name", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("http://127.0.0.1:8015");
+  await expect(page.locator("perspective-panel")).toBeVisible();
+  const r = await page.evaluate(async () => {
+    // the page's own panel is on `/perspective`, as the client `server`
+    const second = "ws://127.0.0.1:8015/perspective?second";
+    const mount = (config) => {
+      const panel = document.createElement("perspective-panel");
+      panel.style.cssText = "display:block;width:400px;height:200px";
+      const settled = new Promise((resolve) => {
+        panel.addEventListener("perspective-ready", () => resolve("ready"), {
+          once: true,
+        });
+        panel.addEventListener(
+          "perspective-error",
+          (event) => resolve(String(event.detail)),
+          { once: true },
+        );
+      });
+      panel.config = { ws_url: second, tables: ["trades"], ...config };
+      document.body.appendChild(panel);
+      return settled;
+    };
+    const unnamed = await mount({});
+    const named = await mount({ ws_name: "second" });
+    const engine = globalThis.__spadayPerspective;
+    return {
+      unnamed,
+      named,
+      names: [
+        (await engine.client("/perspective")).get_name(),
+        (await engine.client(second)).get_name(),
+      ],
+    };
+  });
+  expect(r.unnamed).toContain(
+    'config.ws_name: "server" is already the client for ws://127.0.0.1:8015/perspective',
+  );
+  expect(r.named).toBe("ready");
+  expect(r.names).toEqual(["server", "second"]);
+});
+
+test("toggleWorkspaceConfig passes through and its event re-dispatches from the panel", async ({
+  page,
+}) => {
+  await page.goto("/dist/index.html");
+  const r = await page.evaluate(async () => {
+    const worker = await globalThis.__spadayPerspective.worker();
+    await worker.table([{ id: 1 }], { name: "drawer" });
+    const unconnected = await document
+      .createElement("perspective-panel")
+      .toggleWorkspaceConfig()
+      .catch((error) => error.message);
+    const panel = document.createElement("perspective-panel");
+    panel.style.cssText = "display:block;width:600px;height:300px";
+    panel.config = { local: true };
+    const ready = new Promise((resolve, reject) => {
+      panel.addEventListener("perspective-ready", resolve, { once: true });
+      panel.addEventListener("perspective-error", reject, { once: true });
+    });
+    document.body.append(panel);
+    await ready;
+    const seen = [];
+    // the viewer's event does not bubble; the document hears only the panel's copy
+    document.addEventListener(
+      "perspective-toggle-workspace-settings",
+      (event) => seen.push([event.target === panel, event.detail]),
+    );
+    await panel.toggleWorkspaceConfig(true);
+    await panel.toggleWorkspaceConfig(false);
+    return { unconnected, seen };
+  });
+  expect(r.unconnected).toBe("Perspective panel is not connected");
+  expect(r.seen).toEqual([
+    [true, true],
+    [true, false],
+  ]);
 });
 
 test("starts no engine until something asks for one", async ({ page }) => {
