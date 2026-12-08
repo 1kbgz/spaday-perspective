@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>How to stream data and change layouts &#8212; spaday-perspective v0.10.0</title>
+    <title>How to stream data and change layouts &#8212; spaday-perspective v0.11.0</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
     <link rel="stylesheet" type="text/css" href="../../_static/fuma.css?v=ca04d621" />
     <link rel="stylesheet" type="text/css" href="../../_static/fuma-code.css?v=a950e949" />
@@ -16,7 +16,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../../_static/fonts/fuma-fonts.css?v=c2892c73" />
     <link rel="stylesheet" type="text/css" href="../../_static/styles/custom.css?v=88c24c6a" />
-    <script src="../../_static/documentation_options.js?v=82662543"></script>
+    <script src="../../_static/documentation_options.js?v=f3b36f1a"></script>
     <script src="../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
@@ -49,7 +49,7 @@
   <div class="fd-subnav-inner">
     <button type="button" class="fd-icon-button fd-sidebar-toggle" aria-controls="fd-sidebar" aria-expanded="false" aria-label="Toggle navigation" title="Toggle navigation">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="fd-icon "><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
-    </button><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.10.0</span>
+    </button><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.11.0</span>
 </a>
 
     <div class="fd-nav-actions">
@@ -64,7 +64,7 @@
 
 <aside id="fd-sidebar" aria-label="Documentation">
   <div class="fd-sidebar-header">
-    <div class="fd-sidebar-brand-row"><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.10.0</span>
+    <div class="fd-sidebar-brand-row"><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.11.0</span>
 </a>
       <button type="button" class="fd-icon-button fd-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="fd-icon "><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
     </div>
@@ -138,6 +138,9 @@
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#stream-rows-from-python">Stream rows from Python</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#describe-tables-and-columns">Describe tables and columns</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#add-a-delete-button-to-each-row">Add a delete button to each row</a>
@@ -317,6 +320,25 @@ selected cells, and so on. Omit <code class="docutils literal notranslate"><span
 <p>Connected viewers receive the update through Perspective’s websocket. Do not copy bulk rows into a
 spaday store.</p>
 </section>
+<section id="describe-tables-and-columns">
+<h2>Describe tables and columns<a class="headerlink" href="#describe-tables-and-columns" title="Link to this heading">¶</a></h2>
+<p>Name the server and describe its tables when you create them:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">server</span> <span class="o">=</span> <span class="n">perspective</span><span class="o">.</span><span class="n">Server</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Trading"</span><span class="p">)</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">new_local_client</span><span class="p">()</span>
+<span class="n">trades</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
+    <span class="n">schema</span><span class="p">,</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"trades"</span><span class="p">,</span>
+    <span class="n">metadata</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"One row per trade."</span><span class="p">,</span>
+        <span class="s2">"columns"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"price"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Execution price in USD."</span><span class="p">}},</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>Descriptions are markdown and fixed for the life of the table. The viewer shows them in its
+workspace panel and column settings, and the agent reads them with the schema. Open the workspace
+panel with <code class="docutils literal notranslate"><span class="pre">Invoke(by_id(&quot;workspace&quot;),</span> <span class="pre">&quot;toggleWorkspaceConfig&quot;,</span> <span class="pre">True)</span></code>.</p>
+</section>
 <section id="add-a-delete-button-to-each-row">
 <h2>Add a delete button to each row<a class="headerlink" href="#add-a-delete-button-to-each-row" title="Link to this heading">¶</a></h2>
 <p>Create the source table with a unique index, set a command schema from a page script, and handle
@@ -462,9 +484,11 @@ their names instead:</p>
 <span class="p">)</span>
 </pre></div>
 </div>
-<p>Select cells and press Ctrl+C / Cmd+C to copy them as CSV. A button outside the grid copies the
-same selection with <code class="docutils literal notranslate"><span class="pre">Invoke(by_id(&quot;workspace&quot;),</span> <span class="pre">&quot;copy&quot;,</span> <span class="pre">{&quot;method&quot;:</span> <span class="pre">&quot;csv-selected&quot;})</span></code>, and the whole
-view with <code class="docutils literal notranslate"><span class="pre">copy</span></code> and no options; see <a class="reference internal" href="reference.html#methods"><span class="std std-ref">Methods</span></a>.</p>
+<p>Select cells and press Ctrl+C / Cmd+C to copy them as the grid shows them, tab-separated. Pass
+<code class="docutils literal notranslate"><span class="pre">copy_method=&quot;csv-selected&quot;</span></code> to <code class="docutils literal notranslate"><span class="pre">PerspectiveViewer</span></code> to copy CSV with a header row instead, or any
+other Perspective <code class="docutils literal notranslate"><span class="pre">ExportMethod</span></code>. A button outside the grid copies the selection with
+<code class="docutils literal notranslate"><span class="pre">Invoke(by_id(&quot;workspace&quot;),</span> <span class="pre">&quot;copy&quot;,</span> <span class="pre">{&quot;method&quot;:</span> <span class="pre">&quot;csv-selected&quot;})</span></code>, and the whole view with <code class="docutils literal notranslate"><span class="pre">copy</span></code>
+and no options; see <a class="reference internal" href="reference.html#methods"><span class="std std-ref">Methods</span></a>.</p>
 </section>
 <section id="persist-user-edited-layouts">
 <h2>Persist user-edited layouts<a class="headerlink" href="#persist-user-edited-layouts" title="Link to this heading">¶</a></h2>
@@ -590,6 +614,9 @@ server, and <code class="docutils literal notranslate"><span class="pre">.worker
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#stream-rows-from-python">Stream rows from Python</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#describe-tables-and-columns">Describe tables and columns</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#add-a-delete-button-to-each-row">Add a delete button to each row</a>

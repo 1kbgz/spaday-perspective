@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>API reference &#8212; spaday-perspective v0.10.0</title>
+    <title>API reference &#8212; spaday-perspective v0.11.0</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
     <link rel="stylesheet" type="text/css" href="../../_static/fuma.css?v=ca04d621" />
     <link rel="stylesheet" type="text/css" href="../../_static/fuma-code.css?v=a950e949" />
@@ -16,7 +16,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../../_static/fonts/fuma-fonts.css?v=c2892c73" />
     <link rel="stylesheet" type="text/css" href="../../_static/styles/custom.css?v=88c24c6a" />
-    <script src="../../_static/documentation_options.js?v=82662543"></script>
+    <script src="../../_static/documentation_options.js?v=f3b36f1a"></script>
     <script src="../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
@@ -49,7 +49,7 @@
   <div class="fd-subnav-inner">
     <button type="button" class="fd-icon-button fd-sidebar-toggle" aria-controls="fd-sidebar" aria-expanded="false" aria-label="Toggle navigation" title="Toggle navigation">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="fd-icon "><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
-    </button><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.10.0</span>
+    </button><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.11.0</span>
 </a>
 
     <div class="fd-nav-actions">
@@ -64,7 +64,7 @@
 
 <aside id="fd-sidebar" aria-label="Documentation">
   <div class="fd-sidebar-header">
-    <div class="fd-sidebar-brand-row"><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.10.0</span>
+    <div class="fd-sidebar-brand-row"><a class="fd-brand" href="../../index.html"><span class="fd-brand-name">spaday-perspective v0.11.0</span>
 </a>
       <button type="button" class="fd-icon-button fd-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="fd-icon "><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
     </div>
@@ -206,6 +206,10 @@ class; both imports serialize to the same tag. The wrapper manages a multi-panel
 <td><p><code class="docutils literal notranslate"><span class="pre">bool</span></code></p></td>
 <td><p>Whether the settings sidebar is open.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">copy_method</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
+<td><p>The <code class="docutils literal notranslate"><span class="pre">ExportMethod</span></code> Ctrl+C / Cmd+C in a grid copies with; <code class="docutils literal notranslate"><span class="pre">plugin</span></code> by default. See <a class="reference internal" href="#methods"><span class="xref myst">Methods</span></a>.</p></td>
+</tr>
 </tbody>
 </table>
 <dl class="py attribute">
@@ -323,31 +327,35 @@ while <code class="docutils literal notranslate"><span class="pre">closeTablePan
 <td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
 <td><p>Perspective websocket URL; relative URLs use the current host.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">local</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">bool</span></code></p></td>
-<td><p>Load the shared in-browser Perspective worker instead of opening a websocket.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ws_name</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
+<td><p>Name of the websocket client, <code class="docutils literal notranslate"><span class="pre">server</span></code> by default. A panel config’s <code class="docutils literal notranslate"><span class="pre">client</span></code> refers to it, and a second <code class="docutils literal notranslate"><span class="pre">ws_url</span></code> on the page needs its own.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tables</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">local</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bool</span></code></p></td>
+<td><p>Load the page’s own in-browser Perspective worker, the client <code class="docutils literal notranslate"><span class="pre">local</span></code>, for tables the page creates.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tables</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">list</span></code></p></td>
 <td><p>Table names (<code class="docutils literal notranslate"><span class="pre">str</span></code>), or <code class="docutils literal notranslate"><span class="pre">{name,</span> <span class="pre">architecture,</span> <span class="pre">index,</span> <span class="pre">limit}</span></code> mappings for per-table architecture.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">default_architecture</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">default_architecture</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">server</span></code> (default) or <code class="docutils literal notranslate"><span class="pre">client-server</span></code>, applied to <code class="docutils literal notranslate"><span class="pre">tables</span></code> entries without their own <code class="docutils literal notranslate"><span class="pre">architecture</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">workspace</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">workspace</span></code></p></td>
 <td><p>mapping</p></td>
 <td><p>Workspace config accepted by <code class="docutils literal notranslate"><span class="pre">&lt;perspective-viewer&gt;.restoreWorkspace()</span></code>, plus optional <code class="docutils literal notranslate"><span class="pre">retained_panel_configs_by_table</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">wait_for_table</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">wait_for_table</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">bool</span></code></p></td>
 <td><p>Leave a panel whose <code class="docutils literal notranslate"><span class="pre">table</span></code> no loaded client hosts yet empty and pending until it is created, instead of erroring (the default).</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">panel_defaults</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">panel_defaults</span></code></p></td>
 <td><p>mapping</p></td>
 <td><p>Table name to default panel configuration, such as <code class="docutils literal notranslate"><span class="pre">{&quot;trades&quot;:</span> <span class="pre">{&quot;title&quot;:</span> <span class="pre">&quot;Trades&quot;,</span> <span class="pre">&quot;columns&quot;:</span> <span class="pre">[&quot;price&quot;]}}</span></code>. Supplies the table picker and default configs; declared tables also support <code class="docutils literal notranslate"><span class="pre">openTablePanel</span></code>/<code class="docutils literal notranslate"><span class="pre">closeTablePanels</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">restore_selected_tabs_only</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">restore_selected_tabs_only</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">bool</span></code></p></td>
 <td><p>Keep only the selected tab in each stack before restoring it. Hidden configured tables retain their settings for reopening. Default <code class="docutils literal notranslate"><span class="pre">False</span></code>.</p></td>
 </tr>
@@ -410,14 +418,14 @@ panels. Replacing <code class="docutils literal notranslate"><span class="pre">w
 <section id="table-architectures">
 <h2>Table architectures<a class="headerlink" href="#table-architectures" title="Link to this heading">¶</a></h2>
 <p>A <code class="docutils literal notranslate"><span class="pre">server</span></code> table (the default) reads over the websocket: every scroll, sort, and filter round-trips
-to the Python server. A <code class="docutils literal notranslate"><span class="pre">client-server</span></code> table mirrors into a local Web Worker engine: the wrapper
+to the Python server. A <code class="docutils literal notranslate"><span class="pre">client-server</span></code> table mirrors into a Web Worker engine: the wrapper
 opens a view of the server table and passes it to the worker’s <code class="docutils literal notranslate"><span class="pre">table(view,</span> <span class="pre">options)</span></code> API.
-The worker client loads before the websocket client so the local copy wins the viewer’s table-name
-lookup. Reads are then local; the server stays authoritative for writes. Set architectures in the
+Reads are then local; the server stays authoritative for writes. Set architectures in the
 initial <code class="docutils literal notranslate"><span class="pre">config</span></code> — changing the mirrored set later reconnects.</p>
 <p>Perspective’s native mirroring maintains the replica through source updates, removals, clear, and
 replace operations. Wrappers using the same connection, table, and mirror options share a local
-table and subscription. The server architecture keeps the data on the server; a client-server
+table and subscription. A mirror inherits the server table’s column descriptions but not the
+table’s own. The server architecture keeps the data on the server; a client-server
 mirror stores a copy in browser memory.</p>
 </section>
 <section id="commands">
@@ -514,7 +522,8 @@ The schema itself is not saved and survives restores.</p>
 <p>The viewer’s observational events reach the panel as bubbling DOM events usable from spaday’s
 <code class="docutils literal notranslate"><span class="pre">.on(...)</span></code>; the panel re-dispatches the ones Perspective does not bubble itself: <code class="docutils literal notranslate"><span class="pre">perspective-click</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-select</span></code>,
 <code class="docutils literal notranslate"><span class="pre">perspective-global-filter</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-global-filter-update</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-config-update</span></code>,
-<code class="docutils literal notranslate"><span class="pre">perspective-toggle-settings</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-statusbar-pointerdown</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-table-delete</span></code>,
+<code class="docutils literal notranslate"><span class="pre">perspective-toggle-settings</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-toggle-workspace-settings</span></code>,
+<code class="docutils literal notranslate"><span class="pre">perspective-statusbar-pointerdown</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-table-delete</span></code>,
 <code class="docutils literal notranslate"><span class="pre">perspective-active-panel-update</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-command</span></code>, and <code class="docutils literal notranslate"><span class="pre">perspective-agent-tool</span></code>.
 <code class="docutils literal notranslate"><span class="pre">perspective-config-update</span></code> fires on user edits (layout drags, view changes, filters). A handler can
 call <code class="docutils literal notranslate"><span class="pre">saveWorkspace()</span></code> to capture the whole workspace for persistence; the event payload is not a
@@ -543,14 +552,25 @@ selected-view button calls <code class="docutils literal notranslate"><span clas
 <code class="docutils literal notranslate"><span class="pre">perspective-active-panel-update</span></code> fires, since both address the active panel. A copy snapshots the
 selection when called, so later selection, focus or config changes do not alter what is written.
 Clicking a panel’s body activates it, so a button outside the panel needs no focus tracking.</p>
-<p>Ctrl+C and Cmd+C inside a grid call <code class="docutils literal notranslate"><span class="pre">copy({&quot;method&quot;:</span> <span class="pre">&quot;csv-selected&quot;,</span> <span class="pre">&quot;panel&quot;:</span> <span class="pre">&lt;that</span> <span class="pre">grid&gt;})</span></code>. The
-panel adds no selection guard, so Perspective’s rejections are reported as <code class="docutils literal notranslate"><span class="pre">perspective-copy-error</span></code>
-with <code class="docutils literal notranslate"><span class="pre">{message,</span> <span class="pre">error}</span></code>; the application owns notifications. Inputs, editable content, and ordinary
+<p>Ctrl+C and Cmd+C inside a grid call <code class="docutils literal notranslate"><span class="pre">copy({&quot;method&quot;:</span> <span class="pre">&lt;copy_method&gt;,</span> <span class="pre">&quot;panel&quot;:</span> <span class="pre">&lt;that</span> <span class="pre">grid&gt;})</span></code>.
+<code class="docutils literal notranslate"><span class="pre">copy_method</span></code> (<code class="docutils literal notranslate"><span class="pre">copyMethod</span></code> in JavaScript) is any <code class="docutils literal notranslate"><span class="pre">ExportMethod</span></code> and defaults to <code class="docutils literal notranslate"><span class="pre">plugin</span></code>: the
+Datagrid’s own text for the selection, tab-separated and formatted as displayed with no header row,
+or for the whole view when nothing is selected. Set <code class="docutils literal notranslate"><span class="pre">copy_method=&quot;csv-selected&quot;</span></code> for the selection
+as CSV with a header, which was the behavior through 0.10. It is read at each keypress, so changing
+it restores nothing, and unsetting it returns to the default. The panel adds no selection guard and
+no method list of its own, so Perspective’s rejections (nothing selected for a <code class="docutils literal notranslate"><span class="pre">-selected</span></code> method,
+an unknown method, a denied clipboard) are reported as <code class="docutils literal notranslate"><span class="pre">perspective-copy-error</span></code> with
+<code class="docutils literal notranslate"><span class="pre">{message,</span> <span class="pre">error}</span></code>; the application owns notifications. Inputs, editable content, and ordinary
 browser text selections keep native copying.</p>
+<p><code class="docutils literal notranslate"><span class="pre">toggleWorkspaceConfig(force?)</span></code> is the viewer’s own method, passed through unchanged. It opens or
+closes the viewer’s workspace panel (its tables, the workspace as JSON, and the agent chat), and
+toggles when <code class="docutils literal notranslate"><span class="pre">force</span></code> is omitted. <code class="docutils literal notranslate"><span class="pre">perspective-toggle-workspace-settings</span></code> reports the new state as a
+boolean <code class="docutils literal notranslate"><span class="pre">detail</span></code>. The state is not saved with the workspace, so there is no prop for it.</p>
 <p><code class="docutils literal notranslate"><span class="pre">agentConfig(config)</span></code>, <code class="docutils literal notranslate"><span class="pre">agentPrompt(prompt)</span></code> and <code class="docutils literal notranslate"><span class="pre">agentReset()</span></code> are the viewer’s own methods for its
 embedded LLM agent, passed through unchanged; see Perspective’s documentation for <code class="docutils literal notranslate"><span class="pre">config</span></code>. All
 three take JSON, so Python dispatches them with <code class="docutils literal notranslate"><span class="pre">Invoke</span></code>, and <code class="docutils literal notranslate"><span class="pre">agentPrompt</span></code> resolves with the
-agent’s reply for <code class="docutils literal notranslate"><span class="pre">result=</span></code>. <code class="docutils literal notranslate"><span class="pre">perspective-agent-tool</span></code> is re-dispatched from the panel for each tool
+agent’s reply for <code class="docutils literal notranslate"><span class="pre">result=</span></code>. <code class="docutils literal notranslate"><span class="pre">agentConfig</span></code> throws on an invalid <code class="docutils literal notranslate"><span class="pre">config</span></code>; otherwise its promise
+resolves once <code class="docutils literal notranslate"><span class="pre">config.docs</span></code> has loaded and rejects if it fails to. <code class="docutils literal notranslate"><span class="pre">perspective-agent-tool</span></code> is re-dispatched from the panel for each tool
 the agent calls. The agent’s <code class="docutils literal notranslate"><span class="pre">docs</span></code> bundle is served at
 <code class="docutils literal notranslate"><span class="pre">components/perspective/vendor/&#64;perspective-dev/viewer/dist/docs/perspective-docs.json</span></code>. Limits:</p>
 <ul class="simple">
