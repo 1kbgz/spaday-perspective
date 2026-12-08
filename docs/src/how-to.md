@@ -158,6 +158,26 @@ trades.update(
 
 Connected viewers receive the update through Perspective's websocket. Do not copy bulk rows into a
 spaday store.
+## Describe tables and columns
+
+Name the server and describe its tables when you create them:
+
+```python
+server = perspective.Server(name="Trading")
+client = server.new_local_client()
+trades = client.table(
+    schema,
+    name="trades",
+    metadata={
+        "description": "One row per trade.",
+        "columns": {"price": {"description": "Execution price in USD."}},
+    },
+)
+```
+
+Descriptions are markdown and fixed for the life of the table. The viewer shows them in its
+workspace panel and column settings, and the agent reads them with the schema. Open the workspace
+panel with `Invoke(by_id("workspace"), "toggleWorkspaceConfig", True)`.
 
 ## Add a delete button to each row
 

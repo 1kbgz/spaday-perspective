@@ -223,6 +223,14 @@
             trades = await perspective.table(rows, {
               name: "trades",
               index: "id",
+              metadata: {
+                description: "Simulated order flow, one row per trade.",
+                columns: {
+                  quantity: { description: "Shares traded." },
+                  price: { description: "Execution price in USD." },
+                  venue: { description: "Exchange MIC code." },
+                },
+              },
             });
 
             const store = new Store(initialStore);

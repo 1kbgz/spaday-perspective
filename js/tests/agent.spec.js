@@ -72,13 +72,18 @@ test("a prompt resolves with the reply and tool calls re-dispatch from the panel
   await mount(page);
   const answer = await page.evaluate(async () => {
     const panel = document.querySelector("#agent-panel");
+    // resolves once `docs`, when given, has loaded
     const configured = panel.agentConfig({
       name: "fake",
       engine: window.engine([{ tool: "list_panels" }, { text: "One panel." }]),
     });
-    return [configured, await panel.agentPrompt("How many panels?")];
+    return [
+      configured instanceof Promise,
+      await configured,
+      await panel.agentPrompt("How many panels?"),
+    ];
   });
-  expect(answer).toEqual([undefined, "One panel."]);
+  expect(answer).toEqual([true, undefined, "One panel."]);
   expect(await page.evaluate(() => window.tools)).toEqual(["list_panels"]);
 });
 

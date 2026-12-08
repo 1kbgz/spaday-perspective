@@ -47,7 +47,9 @@ for (const [mode, index, limit, warns] of [
       };
       document.body.append(panel);
       await panel.save();
-      const table = await (await engine.worker()).open_table(name);
+      const table = await (
+        await engine.mirror("/perspective")
+      ).open_table(name);
       const result = {
         index: await table.get_index(),
         limit: await table.get_limit(),
@@ -187,7 +189,9 @@ for (const indexed of [true, false]) {
       });
       document.body.append(panel);
       await ready;
-      const local = await (await engine.worker()).open_table(name);
+      const local = await (
+        await engine.mirror("/perspective")
+      ).open_table(name);
       const view = await local.view({ sort: [["id", "asc"]] });
       window.mirrorTest = { source, view, panel };
     }, indexed);
@@ -265,7 +269,7 @@ test("mirrors a composite-index table through updates, removal, replace and clea
     });
     document.body.append(panel);
     await ready;
-    const local = await (await engine.worker()).open_table(name);
+    const local = await (await engine.mirror("/perspective")).open_table(name);
     const view = await local.view({
       sort: [
         ["id", "asc"],
@@ -344,7 +348,7 @@ test("a limited server table mirrors the same rows as the server view", async ({
     });
     document.body.append(panel);
     await ready;
-    const local = await (await engine.worker()).open_table(name);
+    const local = await (await engine.mirror("/perspective")).open_table(name);
     window.mirrorTest = {
       source,
       panel,
@@ -370,4 +374,245 @@ test("a limited server table mirrors the same rows as the server view", async ({
     panel.remove();
     await source.delete({ lazy: true });
   });
+});
+
+// A mirror keeps its table's name, so the server and the mirror worker both host it and a panel's
+// `client` says which copy it draws from.
+async function setup(page) {
+  await page.goto("http://127.0.0.1:8016");
+  await page.evaluate(async () => {
+    const engine = globalThis.__spadayPerspective;
+    const remote = await engine.client("/perspective");
+    const names = ["a", "b"].map((key) => `${key}-${crypto.randomUUID()}`);
+    const sources = [];
+    for (const name of names)
+      sources.push(
+        await remote.table([{ id: 1 }, { id: 2 }], {
+          name,
+          index: "id",
+          metadata: {
+            description: "Server rows",
+            columns: { id: { description: "Row key" } },
+          },
+        }),
+      );
+    const mount = async (config) => {
+      const panel = document.createElement("perspective-panel");
+      panel.style.cssText = "height:240px;width:600px";
+      const ready = new Promise((resolve, reject) => {
+        panel.addEventListener("perspective-ready", resolve, { once: true });
+        panel.addEventListener(
+          "perspective-error",
+          (event) => reject(event.detail),
+          { once: true },
+        );
+      });
+      panel.config = config;
+      document.body.append(panel);
+      await ready;
+      return panel;
+    };
+    const bound = async (panel, id) =>
+      (await panel.viewer.getClient({ panel: id })).get_name();
+    window.mirrors = { engine, names, sources, mount, bound };
+  });
+}
+
+test("a mirrored table binds its mirror by default and the server by name", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const warnings = [];
+  page.on("console", (message) => {
+    if (message.type() === "warning") warnings.push(message.text());
+  });
+  await setup(page);
+  const result = await page.evaluate(async () => {
+    const {
+      names: [name],
+      mount,
+      bound,
+    } = window.mirrors;
+    const panel = await mount({
+      ws_url: "/perspective",
+      tables: [{ name, architecture: "client-server" }],
+      layout: {
+        layout: { type: "tab-layout", tabs: ["mirror", "source"] },
+        panels: {
+          mirror: { table: name, plugin: "Datagrid" },
+          source: { table: name, client: "server", plugin: "Datagrid" },
+        },
+      },
+    });
+    const saved = await panel.save();
+    const clients = [
+      await bound(panel, "mirror"),
+      await bound(panel, "source"),
+    ];
+    // the wrapper's name-keyed methods act on the configured copy and leave the other alone
+    await panel.closeTablePanels(name);
+    const closed = await panel.saveWorkspace();
+    return {
+      bound: clients,
+      saved: [saved.panels.mirror.client, saved.panels.source.client],
+      left: Object.keys(closed.panels),
+      retained: closed.retained_panel_configs_by_table[name].client,
+    };
+  });
+  expect(result.bound).toEqual(["server-mirror", "server"]);
+  expect(result.saved).toEqual(["server-mirror", "server"]);
+  expect(result.left).toEqual(["source"]);
+  expect(result.retained).toBe("server-mirror");
+  expect(warnings.filter((text) => text.includes("`client`"))).toEqual([]);
+});
+
+test("one table name mirrors from two servers into two workers", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setup(page);
+  const result = await page.evaluate(async () => {
+    const {
+      engine,
+      names: [name],
+      mount,
+      bound,
+    } = window.mirrors;
+    // the same server under a second URL stands in for a second server
+    const second = "ws://127.0.0.1:8016/perspective?second";
+    const layout = {
+      layout: { type: "tab-layout", tabs: ["rows"] },
+      panels: { rows: { table: name, plugin: "Datagrid" } },
+    };
+    const tables = [{ name, architecture: "client-server" }];
+    const one = await mount({ ws_url: "/perspective", tables, layout });
+    const two = await mount({
+      ws_url: second,
+      ws_name: "second",
+      tables,
+      layout,
+    });
+    const workers = [
+      await engine.mirror("/perspective"),
+      await engine.mirror(second),
+    ];
+    return {
+      distinct: workers[0] !== workers[1],
+      names: workers.map((worker) => worker.get_name()),
+      hosted: await Promise.all(
+        workers.map(async (worker) =>
+          (await worker.get_hosted_table_names()).includes(name),
+        ),
+      ),
+      bound: [await bound(one, "rows"), await bound(two, "rows")],
+    };
+  });
+  expect(result.distinct).toBe(true);
+  expect(result.names).toEqual(["server-mirror", "second-mirror"]);
+  expect(result.hosted).toEqual([true, true]);
+  expect(result.bound).toEqual(["server-mirror", "second-mirror"]);
+});
+
+test("a page table and a mirror of the same name coexist", async ({ page }) => {
+  test.setTimeout(120_000);
+  await setup(page);
+  const result = await page.evaluate(async () => {
+    const {
+      engine,
+      names: [name],
+      mount,
+      bound,
+    } = window.mirrors;
+    await (await engine.worker()).table([{ id: 9 }], { name });
+    const panel = await mount({
+      ws_url: "/perspective",
+      local: true,
+      tables: [{ name, architecture: "client-server" }],
+      layout: {
+        layout: { type: "tab-layout", tabs: ["mirror", "own"] },
+        panels: {
+          mirror: { table: name, plugin: "Datagrid" },
+          own: { table: name, client: "local", plugin: "Datagrid" },
+        },
+      },
+    });
+    const size = async (id) =>
+      (await panel.viewer.getTable({ panel: id })).size();
+    return {
+      bound: [await bound(panel, "mirror"), await bound(panel, "own")],
+      sizes: [await size("mirror"), await size("own")],
+    };
+  });
+  expect(result.bound).toEqual(["server-mirror", "local"]);
+  expect(result.sizes).toEqual([2, 1]);
+});
+
+test("a layout saved on a mirror restores after the table moves back to the server", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setup(page);
+  const result = await page.evaluate(async () => {
+    const {
+      names: [moved, kept],
+      mount,
+      bound,
+    } = window.mirrors;
+    const mirrored = (name) => ({ name, architecture: "client-server" });
+    const panel = await mount({
+      ws_url: "/perspective",
+      tables: [mirrored(moved), mirrored(kept)],
+      layout: {
+        layout: { type: "tab-layout", tabs: ["rows"] },
+        panels: { rows: { table: moved, plugin: "Datagrid" } },
+      },
+    });
+    const errors = [];
+    panel.addEventListener("perspective-error", (event) =>
+      errors.push(String(event.detail)),
+    );
+    const saved = await panel.save();
+    // the other mirror keeps this server's worker loaded, so its name still resolves
+    panel.config = {
+      ws_url: "/perspective",
+      tables: [{ name: moved }, mirrored(kept)],
+      layout: saved,
+    };
+    await panel.save();
+    return {
+      saved: saved.panels.rows.client,
+      bound: await bound(panel, "rows"),
+      errors,
+    };
+  });
+  expect(result.saved).toBe("server-mirror");
+  expect(result.bound).toBe("server");
+  expect(result.errors).toEqual([]);
+});
+
+test("a mirror inherits its column descriptions but not the table's", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await setup(page);
+  const result = await page.evaluate(async () => {
+    const {
+      engine,
+      sources: [source],
+      names: [name],
+      mount,
+    } = window.mirrors;
+    await mount({
+      ws_url: "/perspective",
+      tables: [{ name, architecture: "client-server" }],
+    });
+    const mirror = await (await engine.mirror("/perspective")).open_table(name);
+    return [await source.metadata(), await mirror.metadata()];
+  });
+  expect(result[0]).toEqual({
+    description: "Server rows",
+    columns: { id: { description: "Row key" } },
+  });
+  expect(result[1].columns).toEqual({ id: { description: "Row key" } });
+  expect(result[1].description ?? null).toBeNull();
 });

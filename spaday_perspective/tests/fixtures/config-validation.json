@@ -9,7 +9,9 @@
     {"layout": "{\"viewers\":{\"grid\":{\"table\":\"trades\",\"plugin\":\"Datagrid\",\"plugin_config\":{\"edit_mode\":\"READ_ONLY\"}}},\"detail\":{\"main\":{\"type\":\"tab-area\",\"widgets\":[\"grid\"],\"currentIndex\":0}}}"},
     {"workspace": {"panels": {"grid": {"table": "trades"}}, "retained_panel_configs_by_table": {"quotes": {"table": "quotes", "columns": ["price"]}}}, "panel_defaults": {"trades": {}}, "restore_selected_tabs_only": true},
     {"workspace": {}, "layout": {}, "panel_defaults": {"t": {"title": "T", "plugin": "Datagrid"}}, "channels": {"t": {"plugin": "Datagrid", "title": "T"}}, "restore_selected_tabs_only": false, "single_tab": false},
-    {"workspace": {"retained_panel_configs_by_table": {}, "closed_channels": {}}}
+    {"workspace": {"retained_panel_configs_by_table": {}, "closed_channels": {}}},
+    {"ws_url": "/perspective", "ws_name": "prices", "tables": [{"name": "trades", "architecture": "client-server"}], "panel_defaults": {"trades": {"client": "prices-mirror"}}, "workspace": {"layout": {"type": "tab-layout", "tabs": ["grid"]}, "panels": {"grid": {"table": "trades", "client": "prices"}}}},
+    {"workspace": {"layout": {}, "panels": {}}}
   ],
   "invalid": [
     [[], "config"],
@@ -17,6 +19,8 @@
     [{"wait_for_table": 1}, "config.wait_for_table"],
     [{"single_tab": null}, "config.single_tab"],
     [{"ws_url": 4}, "config.ws_url"],
+    [{"ws_name": 4}, "config.ws_name"],
+    [{"ws_name": "local"}, "config.ws_name"],
     [{"default_architecture": "browser"}, "config.default_architecture"],
     [{"tables": {}}, "config.tables"],
     [{"tables": [""]}, "config.tables[0]"],

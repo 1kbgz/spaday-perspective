@@ -193,6 +193,39 @@ async function mountChannels(page, options = {}) {
   }, options);
 }
 
+test("an emptied workspace saves its layout as {} and restores and reopens from it", async ({
+  page,
+}) => {
+  await mountChannels(page);
+  const result = await page.evaluate(async () => {
+    const panel = document.querySelector("#workspace");
+    const errors = [];
+    panel.addEventListener("perspective-error", (event) =>
+      errors.push(String(event.detail)),
+    );
+    await panel.closeTablePanels("quotes");
+    await panel.closeTablePanels("orders");
+    const empty = await panel.saveWorkspace();
+    // selected-tab pruning walks the layout, which has no tree to walk here
+    panel.config = { ...panel.config, layout: empty, single_tab: true };
+    await panel.saveWorkspace();
+    await panel.openTablePanel("quotes");
+    return {
+      errors,
+      layout: empty.layout,
+      panels: Object.keys(empty.panels),
+      reopened: (await panel.saveWorkspace()).layout,
+    };
+  });
+  expect(result.errors).toEqual([]);
+  expect(result.layout).toEqual({});
+  expect(result.panels).toEqual([]);
+  expect(result.reopened).toMatchObject({
+    type: "tab-layout",
+    tabs: [expect.any(String)],
+  });
+});
+
 test("failed restores can retry the same layout and channel operations recover after rejection", async ({
   page,
 }) => {

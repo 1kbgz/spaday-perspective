@@ -64,6 +64,7 @@ class PerspectivePanel(Component):
             "perspective-global-filter-update",
             "perspective-config-update",
             "perspective-toggle-settings",
+            "perspective-toggle-workspace-settings",
             "perspective-statusbar-pointerdown",
             "perspective-table-delete",
             "perspective-active-panel-update",

@@ -60,6 +60,16 @@ def test_agent_and_config_default_methods_are_inherited_and_python_dispatchable(
     assert Invoke(by_id("workspace"), "agentPrompt", field("prompt"), result="answer").to_dict()["result"] == "answer"
 
 
+def test_the_workspace_panel_toggle_is_inherited_and_python_dispatchable():
+    from spaday import Invoke, by_id
+
+    declaration = json.loads((Path(__file__).parent.parent / "components.cem.json").read_text(encoding="utf-8"))["modules"][0]["declarations"][0]
+    assert "toggleWorkspaceConfig" in {member["name"] for member in declaration["members"] if "inheritedFrom" in member}
+    assert PerspectivePanel.schema is not None
+    assert "perspective-toggle-workspace-settings" in PerspectivePanel.schema.events
+    assert Invoke(by_id("workspace"), "toggleWorkspaceConfig", True).to_dict()["method"] == "toggleWorkspaceConfig"
+
+
 def test_commands_example_authors_an_endpoint_action():
     from spaday_perspective.commands import commands_script, page
 

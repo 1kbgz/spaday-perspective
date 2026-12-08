@@ -86,7 +86,8 @@ while `closeTablePanels` removes every panel for a table, including master panel
 | Key                          | Type    | Description                                                                                                                                                                                                                  |
 | ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ws_url`                     | `str`   | Perspective websocket URL; relative URLs use the current host.                                                                                                                                                               |
-| `local`                      | `bool`  | Load the shared in-browser Perspective worker instead of opening a websocket.                                                                                                                                                |
+| `ws_name`                    | `str`   | Name of the websocket client, `server` by default. A panel config's `client` refers to it, and a second `ws_url` on the page needs its own.                                                                                  |
+| `local`                      | `bool`  | Load the page's own in-browser Perspective worker, the client `local`, for tables the page creates.                                                                                                                          |
 | `tables`                     | `list`  | Table names (`str`), or `{name, architecture, index, limit}` mappings for per-table architecture.                                                                                                                            |
 | `default_architecture`       | `str`   | `server` (default) or `client-server`, applied to `tables` entries without their own `architecture`.                                                                                                                         |
 | `workspace`                  | mapping | Workspace config accepted by `<perspective-viewer>.restoreWorkspace()`, plus optional `retained_panel_configs_by_table`.                                                                                                     |
@@ -160,15 +161,15 @@ panels. Replacing `workspace` starts a new workspace and replaces its retained p
 ## Table architectures
 
 A `server` table (the default) reads over the websocket: every scroll, sort, and filter round-trips
-to the Python server. A `client-server` table mirrors into a local Web Worker engine: the wrapper
+to the Python server. A `client-server` table mirrors into a Web Worker engine: the wrapper
 opens a view of the server table and passes it to the worker's `table(view, options)` API.
-The worker client loads before the websocket client so the local copy wins the viewer's table-name
-lookup. Reads are then local; the server stays authoritative for writes. Set architectures in the
+Reads are then local; the server stays authoritative for writes. Set architectures in the
 initial `config` — changing the mirrored set later reconnects.
 
 Perspective's native mirroring maintains the replica through source updates, removals, clear, and
 replace operations. Wrappers using the same connection, table, and mirror options share a local
-table and subscription. The server architecture keeps the data on the server; a client-server
+table and subscription. A mirror inherits the server table's column descriptions but not the
+table's own. The server architecture keeps the data on the server; a client-server
 mirror stores a copy in browser memory.
 
 ## Commands
@@ -245,7 +246,8 @@ Migrating from `row_actions`, removed in 0.9.0:
 The viewer's observational events reach the panel as bubbling DOM events usable from spaday's
 `.on(...)`; the panel re-dispatches the ones Perspective does not bubble itself: `perspective-click`, `perspective-select`,
 `perspective-global-filter`, `perspective-global-filter-update`, `perspective-config-update`,
-`perspective-toggle-settings`, `perspective-statusbar-pointerdown`, `perspective-table-delete`,
+`perspective-toggle-settings`, `perspective-toggle-workspace-settings`,
+`perspective-statusbar-pointerdown`, `perspective-table-delete`,
 `perspective-active-panel-update`, `perspective-command`, and `perspective-agent-tool`.
 `perspective-config-update` fires on user edits (layout drags, view changes, filters). A handler can
 call `saveWorkspace()` to capture the whole workspace for persistence; the event payload is not a
@@ -287,10 +289,16 @@ an unknown method, a denied clipboard) are reported as `perspective-copy-error` 
 `{message, error}`; the application owns notifications. Inputs, editable content, and ordinary
 browser text selections keep native copying.
 
+`toggleWorkspaceConfig(force?)` is the viewer's own method, passed through unchanged. It opens or
+closes the viewer's workspace panel (its tables, the workspace as JSON, and the agent chat), and
+toggles when `force` is omitted. `perspective-toggle-workspace-settings` reports the new state as a
+boolean `detail`. The state is not saved with the workspace, so there is no prop for it.
+
 `agentConfig(config)`, `agentPrompt(prompt)` and `agentReset()` are the viewer's own methods for its
 embedded LLM agent, passed through unchanged; see Perspective's documentation for `config`. All
 three take JSON, so Python dispatches them with `Invoke`, and `agentPrompt` resolves with the
-agent's reply for `result=`. `perspective-agent-tool` is re-dispatched from the panel for each tool
+agent's reply for `result=`. `agentConfig` throws on an invalid `config`; otherwise its promise
+resolves once `config.docs` has loaded and rejects if it fails to. `perspective-agent-tool` is re-dispatched from the panel for each tool
 the agent calls. The agent's `docs` bundle is served at
 `components/perspective/vendor/@perspective-dev/viewer/dist/docs/perspective-docs.json`. Limits:
 

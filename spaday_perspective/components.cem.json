@@ -117,6 +117,14 @@
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {
+              "name": "perspective-toggle-workspace-settings",
+              "type": {
+                "text": "CustomEvent<boolean>"
+              },
+              "description": "Fires when the workspace panel opens or closes, with whether it is now open.",
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
               "name": "perspective-statusbar-pointerdown",
               "type": {
                 "text": "CustomEvent<PointerEvent>"
@@ -266,11 +274,11 @@
               "kind": "method",
               "privacy": "public",
               "name": "agentConfig",
-              "description": "Configure the embedded LLM agent (see `prompt()`), replacing any prior\nconfiguration and conversation.\n\nThe agent core is provider-agnostic: one OpenAI-chat-completions\nprotocol over primitive connection fields. Exactly one of\n`config.url` or `config.engine` is required; the `providers` presets\nexported by this package are plain spreadable collections of these\nfields (`{...providers.anthropic, apiKey}`).\n\n- `config.url` - a full chat-completions endpoint URL (any\n  OpenAI-compatible service: Anthropic/Gemini compatibility endpoints,\n  LM Studio, Ollama, OpenRouter, a proxy...).\n- `config.engine` - an in-page engine object with an OpenAI-compatible\n  `chat.completions.create(request)` method (e.g. WebLLM's `MLCEngine`);\n  mutually exclusive with `url`.\n- `config.headers` - extra request headers, sent verbatim.\n- `config.apiKey` - sugar for the `Authorization: Bearer` header.\n- `config.model` - model id sent with each request; local servers and\n  engines generally answer with whatever model is loaded.\n- `config.name` - cosmetic label for the chat badge (presets set this).\n- `config.systemPrompt` - extra system-prompt context appended to the\n  agent's built-in instructions.\n- `config.maxTurns` - max model turns (tool-call rounds + the final\n  answer) per `prompt()` call. Defaults to 16.\n- `config.docs` - the agent metadata bundle, which supplies the\n  `search_docs` corpus and the rich tool parameter schemas: the packaged\n  `dist/docs/perspective-docs.json` asset as a parsed object (`import\n  docs from \"…json\" with { type: \"json\" }`), a `fetch()` `Response`, an\n  `ArrayBuffer`, a JSON string, or a `Promise` of any of those — and/or\n  an inline array of `{title?, text}` entries for host data definitions.\n  Omitted, `search_docs` searches an empty corpus and the parameter\n  schemas degrade to permissive objects.\n- `config.systemRole` - where the preamble (plus `systemPrompt`) is\n  placed: `\"system\"` (default) or `\"user\"`. Some engines refuse a system\n  message alongside `tools` because they substitute their own — WebLLM's\n  Hermes function calling throws `CustomSystemPromptError` on ANY system\n  message — and those need `\"user\"`, which folds the same text into the\n  opening user turn.\n- `config.entitlements` - access grants limiting which tools the agent\n  is offered (and may call): any of `\"read_view\"`, `\"configure_view\"`,\n  `\"manage_layout\"`, `\"read_docs\"`, `\"execute_code\"`, `\"read_data\"`.\n  Omitted, all but `\"execute_code\"` and `\"read_data\"` are granted;\n  `[\"read_view\", \"read_docs\"]` yields a read-only agent. Users may\n  switch granted entitlements off from the chat panel, never on.\n\n# JavaScript Examples\n\n```javascript\nimport { providers } from \"@perspective-dev/viewer\";\n\nviewer.agentConfig({\n    ...providers.anthropic,\n    apiKey: \"sk-ant-...\",\n    docs: fetch(\n        \"node_modules/@perspective-dev/viewer/dist/docs/perspective-docs.json\",\n    ),\n});\n```",
+              "description": "Configure the embedded LLM agent (see `prompt()`), replacing any prior\nconfiguration and conversation.\n\nThrows on an invalid `config`. Otherwise the agent is configured\nimmediately, and the returned `Promise` resolves once `config.docs`\n(if any) has loaded, rejecting if it fails to.\n\nThe agent core is provider-agnostic: one OpenAI-chat-completions\nprotocol over primitive connection fields. Exactly one of\n`config.url` or `config.engine` is required; the `providers` presets\nexported by this package are plain spreadable collections of these\nfields (`{...providers.anthropic, apiKey}`).\n\n- `config.url` - a full chat-completions endpoint URL (any\n  OpenAI-compatible service: Anthropic/Gemini compatibility endpoints,\n  LM Studio, Ollama, OpenRouter, a proxy...).\n- `config.engine` - an in-page engine object with an OpenAI-compatible\n  `chat.completions.create(request)` method (e.g. WebLLM's `MLCEngine`);\n  mutually exclusive with `url`.\n- `config.headers` - extra request headers, sent verbatim.\n- `config.apiKey` - sugar for the `Authorization: Bearer` header.\n- `config.model` - model id sent with each request; local servers and\n  engines generally answer with whatever model is loaded.\n- `config.name` - cosmetic label for the chat badge (presets set this).\n- `config.systemPrompt` - extra system-prompt context appended to the\n  agent's built-in instructions.\n- `config.maxTurns` - max model turns (tool-call rounds + the final\n  answer) per `prompt()` call. Defaults to 16.\n- `config.docs` - the agent metadata bundle, which supplies the\n  `search_docs` corpus and the rich tool parameter schemas: the packaged\n  `dist/docs/perspective-docs.json` asset as a parsed object (`import\n  docs from \"…json\" with { type: \"json\" }`), a `fetch()` `Response`, an\n  `ArrayBuffer`, a JSON string, or a `Promise` of any of those — and/or\n  an inline array of `{title?, text}` entries for host data definitions.\n  Omitted, `search_docs` searches an empty corpus and the parameter\n  schemas degrade to permissive objects.\n- `config.systemRole` - where the preamble (plus `systemPrompt`) is\n  placed: `\"system\"` (default) or `\"user\"`. Some engines refuse a system\n  message alongside `tools` because they substitute their own — WebLLM's\n  Hermes function calling throws `CustomSystemPromptError` on ANY system\n  message — and those need `\"user\"`, which folds the same text into the\n  opening user turn.\n- `config.entitlements` - access grants limiting which tools the agent\n  is offered (and may call): any of `\"read_view\"`, `\"configure_view\"`,\n  `\"manage_layout\"`, `\"read_docs\"`, `\"execute_code\"`, `\"read_data\"`.\n  Omitted, all but `\"execute_code\"` and `\"read_data\"` are granted;\n  `[\"read_view\", \"read_docs\"]` yields a read-only agent. Users may\n  switch granted entitlements off from the chat panel, never on.\n\n# JavaScript Examples\n\n```javascript\nimport { providers } from \"@perspective-dev/viewer\";\n\nviewer.agentConfig({\n    ...providers.anthropic,\n    apiKey: \"sk-ant-...\",\n    docs: fetch(\n        \"node_modules/@perspective-dev/viewer/dist/docs/perspective-docs.json\",\n    ),\n});\n```",
               "parameters": [
                 { "name": "config", "type": { "text": "any" } }
               ],
-              "return": { "type": { "text": "void" } },
+              "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {
@@ -290,6 +298,15 @@
               "name": "agentReset",
               "description": "Clear the agent's conversation (history and chat transcript), keeping\nits configuration. Cancels any in-flight turn.",
               "return": { "type": { "text": "Promise<any>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "toggleWorkspaceConfig",
+              "description": "Toggle (or force) the workspace panel open/closed.\n\n# Arguments\n\n- `force` - Force the state of the panel open or closed, or `None` to\n  toggle.\n\n# JavaScript Examples\n\n```javascript\nawait viewer.toggleWorkspaceConfig();\n```",
+              "parameters": [{ "name": "force", "optional": true, "type": { "text": "boolean | null" } }],
+              "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {

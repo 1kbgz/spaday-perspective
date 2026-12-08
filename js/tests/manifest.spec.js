@@ -73,6 +73,7 @@ test("inherited methods are declared as the viewer declares them", () => {
     "setColumnConfigDefaults",
     "setCommandSchema",
     "setPluginConfigDefaults",
+    "toggleWorkspaceConfig",
   ]);
   for (const member of inherited) {
     const source = upstream[member.name];
