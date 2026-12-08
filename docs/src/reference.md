@@ -5,16 +5,16 @@
 Tag: `<perspective-panel>`. `PerspectiveViewer` aliases the existing validated `PerspectivePanel`
 class; both imports serialize to the same tag. The wrapper manages a multi-panel workspace.
 
-| Prop        | Type        | Description                                                              |
-| ----------- | ----------- | ------------------------------------------------------------------------ |
-| `config`    | mapping     | Connection, table names, and workspace layout.                           |
-| `theme`     | `str`       | `light`, `dark`, or a Perspective theme name.                            |
-| `themes`    | `list[str]` | Theme names offered by the status-bar picker (same shorthands accepted). |
-| `autosize`  | `bool`      | Auto-size mode (on by default).                                          |
-| `autopause` | `bool`      | Pause rendering while not visible (on by default).                       |
-| `throttle`  | `int`       | Render throttle in milliseconds; unset restores adaptive throttling.     |
-| `settings`  | `bool`      | Whether the settings sidebar is open.                                    |
-| `copy_method` | `str`     | The `ExportMethod` Ctrl+C / Cmd+C in a grid copies with; `plugin` by default. See [Methods](#methods). |
+| Prop          | Type        | Description                                                                                            |
+| ------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `config`      | mapping     | Connection, table names, and workspace layout.                                                         |
+| `theme`       | `str`       | `light`, `dark`, or a Perspective theme name.                                                          |
+| `themes`      | `list[str]` | Theme names offered by the status-bar picker (same shorthands accepted).                               |
+| `autosize`    | `bool`      | Auto-size mode (on by default).                                                                        |
+| `autopause`   | `bool`      | Pause rendering while not visible (on by default).                                                     |
+| `throttle`    | `int`       | Render throttle in milliseconds; unset restores adaptive throttling.                                   |
+| `settings`    | `bool`      | Whether the settings sidebar is open.                                                                  |
+| `copy_method` | `str`       | The `ExportMethod` Ctrl+C / Cmd+C in a grid copies with; `plugin` by default. See [Methods](#methods). |
 
 ```{eval-rst}
 .. autoclass:: spaday_perspective.PerspectiveViewer

@@ -158,6 +158,7 @@ trades.update(
 
 Connected viewers receive the update through Perspective's websocket. Do not copy bulk rows into a
 spaday store.
+
 ## Describe tables and columns
 
 Name the server and describe its tables when you create them:
