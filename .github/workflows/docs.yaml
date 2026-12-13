@@ -27,7 +27,7 @@ jobs:
           version: "3.11"
 
       - name: Setup Node.js
-        uses: actions-ext/node/setup@8bcebee998923fcc26f5854b4fd05ea378b58262
+        uses: actions-ext/node/setup@a5bad9410656f6e9bc4f506269d33e827d0e8b58
         with:
           version: 22.x
         if: github.event_name == 'workflow_dispatch'
