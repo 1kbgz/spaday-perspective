@@ -58,6 +58,37 @@ async function mount(page, tabs = false) {
   }, tabs);
 }
 
+test("scoped layout and table elements render alongside unrelated global definitions", async ({
+  page,
+}) => {
+  const scoped = await page.evaluate(() => {
+    try {
+      return !!new CustomElementRegistry();
+    } catch {
+      return false;
+    }
+  });
+  test.skip(!scoped, "This browser uses the global registry fallback");
+  await page.addInitScript(() => {
+    for (const tag of [
+      "regular-table",
+      "regular-layout",
+      "regular-layout-frame",
+      "regular-layout-tab",
+    ]) {
+      customElements.define(tag, class extends HTMLElement {});
+    }
+  });
+  await mount(page);
+  await expect(page.locator("#embedded regular-layout-frame")).toBeVisible();
+  await expect(
+    page.locator("#embedded regular-table td").first(),
+  ).toBeVisible();
+  await expect(page.locator("perspective-viewer-datagrid")).toContainText(
+    "One",
+  );
+});
+
 test("a sized grid renders after tab activation and follows container resizes", async ({
   page,
 }) => {
