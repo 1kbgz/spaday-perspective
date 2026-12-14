@@ -1,14 +1,7 @@
-/** Tolerate another bundle having already registered elements this bundle also registers.
- *
- * This bundle loads upstream libraries that register custom elements at import:
- * the viewer registers `regular-layout` / `regular-layout-frame` / `regular-layout-tab`
- * (Perspective 5's workspace engine) and the datagrid plugin registers `regular-table`.
- * `spaday-regular-layout` and `spaday-regular-table` bundle the same engines — when one
- * of them loads first, the upstream module would throw from `customElements.define` and
- * die, taking the panels with it. Importing this module FIRST makes `define` idempotent
- * (skip names that already exist); `restoreDefine()` puts the real one back once the
- * upstream modules have loaded. They load asynchronously, so until then another script
- * defining a name that already exists is skipped rather than rejected.
+/** Keep the first registration when a page also loads its own Perspective viewer or plugins.
+ * Perspective 5.13 uses private registries for regular-layout and regular-table where supported.
+ * The default entry points still register the viewer and plugins globally. Import this module
+ * first and call restoreDefine() once the asynchronous imports have finished.
  */
 
 const define = customElements.define.bind(customElements);

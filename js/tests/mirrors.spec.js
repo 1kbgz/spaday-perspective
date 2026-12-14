@@ -466,6 +466,42 @@ test("a mirrored table binds its mirror by default and the server by name", asyn
   expect(warnings.filter((text) => text.includes("`client`"))).toEqual([]);
 });
 
+test("save preserves each panel's client when the viewer omits it for a mirrored table", async ({
+  page,
+}) => {
+  await setup(page);
+  const clients = await page.evaluate(async () => {
+    const {
+      names: [name],
+      mount,
+    } = window.mirrors;
+    const panel = await mount({
+      ws_url: "/perspective",
+      tables: [{ name, architecture: "client-server" }],
+      workspace: {
+        layout: { type: "tab-layout", tabs: ["mirror", "source"] },
+        panels: {
+          mirror: { table: name },
+          source: { table: name, client: "server" },
+        },
+      },
+    });
+    // Simulate a save before the viewer sees both hosts for this table.
+    const save = panel.viewer.saveWorkspace.bind(panel.viewer);
+    Object.defineProperty(panel.viewer, "saveWorkspace", {
+      value: async () => {
+        const workspace = await save();
+        for (const entry of Object.values(workspace.panels))
+          delete entry.client;
+        return workspace;
+      },
+    });
+    const { panels } = await panel.saveWorkspace();
+    return [panels.mirror.client, panels.source.client];
+  });
+  expect(clients).toEqual(["server-mirror", "server"]);
+});
+
 test("one table name mirrors from two servers into two workers", async ({
   page,
 }) => {

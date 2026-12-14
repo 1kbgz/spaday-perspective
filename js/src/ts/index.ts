@@ -337,6 +337,7 @@ type Viewer = ClipboardViewer &
   Pick<
     HTMLPerspectiveViewerElement,
     | "export"
+    | "getClient"
     | "setCommandSchema"
     | "agentConfig"
     | "agentPrompt"
@@ -752,14 +753,16 @@ class PerspectivePanel extends HTMLElement {
     this.#enqueue(() => this.#restoreTheme());
   }
 
-  // Update each panel once, including inactive tabs.
+  // Perspective 5.13 separates the workspace interface from each panel, including inactive tabs.
   async #restoreTheme(): Promise<void> {
     if (!this.#viewer) return;
     const viewer = this.#viewer;
+    const theme = this.#theme;
     const ws = (await viewer.saveWorkspace()) as Workspace;
+    await viewer.restoreWorkspace({ theme });
     await Promise.all(
       Object.keys(ws.panels ?? {}).map((id) =>
-        viewer.restore({ theme: this.#theme }, { panel: id }),
+        viewer.restore({ theme }, { panel: id }),
       ),
     );
   }
@@ -767,6 +770,7 @@ class PerspectivePanel extends HTMLElement {
   // The application theme replaces saved panel themes before restored plugins render.
   #themedWorkspace(workspace: Workspace): Workspace {
     const cloned = structuredClone(workspace);
+    cloned.theme = this.#theme;
     for (const panel of Object.values(cloned.panels ?? {}))
       panel.theme = this.#theme;
     return cloned;
@@ -1230,6 +1234,9 @@ class PerspectivePanel extends HTMLElement {
                 config,
               );
             }
+          } else if (this.#loaded && !this.#readyFired) {
+            // A client can load before the application opens its first table.
+            await this.#viewer.restoreWorkspace({ theme: this.#theme });
           }
           if (generation !== this.#configGeneration) return;
           this.#lastSelectedTabsOnly = !!config.restore_selected_tabs_only;
@@ -1275,10 +1282,19 @@ class PerspectivePanel extends HTMLElement {
   /** The whole-element workspace config (layout tree + per-panel viewer configs). */
   async saveWorkspace(): Promise<unknown> {
     await this.#queue.catch(() => {});
-    const workspace = (await this.#viewer?.saveWorkspace()) as
-      | Workspace
-      | undefined;
-    if (!workspace) return workspace;
+    const viewer = this.#viewer;
+    if (!viewer) return undefined;
+    const workspace = (await viewer.saveWorkspace()) as Workspace;
+    // Perspective can omit the client before it sees both hosts for a mirrored table.
+    // Read the actual binding because a panel can explicitly select the server copy.
+    if (this.#mirrors.length) {
+      for (const [id, panel] of Object.entries(workspace.panels ?? {})) {
+        if (panel.client === undefined && this.#isMirrored(panel.table)) {
+          const client = await viewer.getClient({ panel: id, wait: false });
+          panel.client = client.get_name();
+        }
+      }
+    }
     this.#rememberPanelConfigs(workspace);
     const open = new Set(
       Object.values(workspace.panels ?? {})

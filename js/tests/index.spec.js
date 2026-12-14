@@ -575,9 +575,8 @@ test("survives another bundle registering shared engines first", async ({
 }) => {
   await page.goto("http://127.0.0.1:8015");
   const r = await page.evaluate(async () => {
-    // simulate spaday-regular-layout / spaday-regular-table having won the registration
-    // race for the engines this bundle also registers; the rig carries the page's import map,
-    // which the bundle's own Perspective imports resolve through
+    // Pre-register the shared engines, including on browsers without scoped registries.
+    // The iframe uses the page's import map for Perspective's own imports.
     const rig = document.createElement("iframe");
     rig.srcdoc = document.querySelector('script[type="importmap"]').outerHTML;
     await new Promise((resolve) => {

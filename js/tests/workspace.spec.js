@@ -458,6 +458,7 @@ for (const theme of ["dark", "light"]) {
       };
       requestAnimationFrame(sample);
       const layout = {
+        theme: mode === "dark" ? "Pro Light" : "Pro Dark",
         layout: { type: "tab-layout", tabs: ["a", "b"], selected: 1 },
         panels: Object.fromEntries(
           ["a", "b"].map((id) => [
@@ -507,6 +508,25 @@ for (const theme of ["dark", "light"]) {
     );
   });
 }
+
+test("the interface follows the application theme before the first panel and after a change", async ({
+  page,
+}) => {
+  await mountChannels(page, { layout: null });
+  const viewer = page.locator("#workspace perspective-viewer");
+  await expect(viewer).toHaveAttribute("theme", "Pro Dark");
+  const saved = await page.evaluate(async () => {
+    const panel = document.querySelector("#workspace");
+    await panel.openTablePanel("quotes");
+    panel.theme = "light";
+    return panel.saveWorkspace();
+  });
+  await expect(viewer).toHaveAttribute("theme", "Pro Light");
+  expect(saved.theme).toBe("Pro Light");
+  expect(Object.values(saved.panels).map((p) => p.theme)).toEqual([
+    "Pro Light",
+  ]);
+});
 
 test("hidden workspaces accept repeated theme changes with auto-pause enabled", async ({
   page,
