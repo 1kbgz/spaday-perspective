@@ -148,7 +148,8 @@ representation without modifying the input. Existing v5 layouts and invalid JSON
 through unchanged. The browser bundle exports the mapping-only equivalent, `migrateLayout(layout)`,
 which returns a promise.
 
-The application theme overrides saved panel themes before restoration, master panels included.
+The application theme overrides the saved workspace interface theme and all panel themes,
+including master panels. Changing `theme` updates the interface and inactive tabs too.
 Input layouts are copied before preparation. Restoring a saved layout does not require a second
 theme restore.
 
