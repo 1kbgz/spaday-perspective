@@ -587,10 +587,6 @@ test("toggleWorkspaceConfig passes through and its event re-dispatches from the 
   const r = await page.evaluate(async () => {
     const worker = await globalThis.__spadayPerspective.worker();
     await worker.table([{ id: 1 }], { name: "drawer" });
-    const unconnected = await document
-      .createElement("perspective-panel")
-      .toggleWorkspaceConfig()
-      .catch((error) => error.message);
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:600px;height:300px";
     panel.config = { local: true };
@@ -608,10 +604,9 @@ test("toggleWorkspaceConfig passes through and its event re-dispatches from the 
     );
     await panel.toggleWorkspaceConfig(true);
     await panel.toggleWorkspaceConfig(false);
-    return { unconnected, seen };
+    return seen;
   });
-  expect(r.unconnected).toBe("Perspective panel is not connected");
-  expect(r.seen).toEqual([
+  expect(r).toEqual([
     [true, true],
     [true, false],
   ]);
@@ -716,7 +711,7 @@ test("config.workspace.active is the open sidebar, and a workspace without it cl
     await apply({ ...workspace, active: "b" });
     await apply(workspace);
     // opened by the user, so only the viewer knows
-    await panel.viewer.toggleConfig(true);
+    await panel.toggleConfig(true);
     await apply({ ...workspace, masters: [] });
     let error;
     try {

@@ -12,6 +12,8 @@ export type { Layout, WorkspaceLayout };
 
 export type PanelConfig = ViewerConfigInitial;
 
+export type WorkspaceUpdate = WorkspaceConfigUpdate;
+
 export type Workspace = Omit<
   WorkspaceConfigUpdate,
   "layout" | "panels" | "active"

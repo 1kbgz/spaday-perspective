@@ -4,9 +4,6 @@ import type {
 } from "@perspective-dev/viewer";
 import { errorMessage } from "./config.js";
 
-export type ClipboardViewer = HTMLElement &
-  Pick<HTMLPerspectiveViewerElement, "copy">;
-
 /** What Ctrl+C and Cmd+C copy unless the panel's `copyMethod` says otherwise: the plugin's own
  * rendering of the selection, or of the whole view when nothing is selected. */
 export const DEFAULT_COPY_METHOD: ExportMethod = "plugin";
@@ -17,7 +14,7 @@ export const DEFAULT_COPY_METHOD: ExportMethod = "plugin";
  * selections keep their copying. */
 export function installClipboard(
   host: HTMLElement,
-  viewer: ClipboardViewer,
+  viewer: HTMLPerspectiveViewerElement,
   method: () => ExportMethod,
 ): { dispose(): void } {
   const controller = new AbortController();

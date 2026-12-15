@@ -93,11 +93,10 @@ test("a panel restored without a theme saves without one and follows the workspa
   const result = await page.evaluate(async () => {
     const panel = document.querySelector("#workspace");
     const unset = await window.themes();
-    await panel.viewer.restoreWorkspace({ theme: "Pro Dark" });
-    await panel.viewer.flush();
+    await panel.restoreWorkspace({ theme: "Pro Dark" });
     const workspace = await window.themes();
     const drawn = window.shown().background;
-    await panel.viewer.restoreWorkspace({ theme: null });
+    await panel.restoreWorkspace({ theme: null });
     return { unset, workspace, drawn, reset: await window.themes() };
   });
   expect(result.unset).toEqual([undefined, undefined, undefined]);
@@ -209,7 +208,7 @@ test("a color-scheme set by any other means is drawn after restyleElement", asyn
   expect(stale.background).toBe(DARK);
   expect(stale.cell).not.toBe(stale.expected);
   await page.evaluate(() =>
-    document.querySelector("#workspace").viewer.restyleElement(),
+    document.querySelector("#workspace").restyleElement(),
   );
   await expectDrawn(page, DARK);
 });
@@ -263,7 +262,7 @@ test("a workspace theme and one panel's own theme survive a restore and a save",
   await page.evaluate(() => document.documentElement.classList.add("wa-dark"));
   await expectDrawn(page, DARK);
   await page.evaluate(() =>
-    document.querySelector("#workspace").viewer.setActivePanel("b"),
+    document.querySelector("#workspace").setActivePanel("b"),
   );
   await page.evaluate(() =>
     document.documentElement.classList.replace("wa-dark", "wa-light"),

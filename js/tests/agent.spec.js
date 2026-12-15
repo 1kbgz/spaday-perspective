@@ -102,27 +102,22 @@ test("agentReset keeps the configuration", async ({ page }) => {
   expect(answers).toEqual(["First.", "Second."]);
 });
 
-test("a panel that was never connected throws and rejects", async ({
+test("an agent configured before the panel is connected answers once it is", async ({
   page,
 }) => {
-  await page.goto("/dist/index.html");
-  await page.evaluate(() => customElements.whenDefined("perspective-panel"));
-  const errors = await page.evaluate(async () => {
+  await mount(page);
+  const answer = await page.evaluate(async () => {
     const panel = document.createElement("perspective-panel");
-    const message = (error) => error.message;
-    let thrown;
-    try {
-      panel.agentConfig({ url: "/chat" });
-    } catch (error) {
-      thrown = error.message;
-    }
-    return [
-      thrown,
-      await panel.agentPrompt("hello").catch(message),
-      await panel.agentReset().catch(message),
-    ];
+    await panel.agentConfig({
+      name: "fake",
+      engine: window.engine([{ text: "Connected." }]),
+    });
+    panel.config = document.querySelector("#agent-panel").config;
+    document.body.append(panel);
+    await panel.saveWorkspace();
+    return panel.agentPrompt("hello");
   });
-  expect(errors).toEqual(Array(3).fill("Perspective panel is not connected"));
+  expect(answer).toBe("Connected.");
 });
 
 test("the agent docs bundle is served next to the viewer", async ({ page }) => {

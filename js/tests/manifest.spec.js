@@ -19,13 +19,16 @@ const sources = readdirSync(new URL("../src/ts/", import.meta.url))
     readFileSync(new URL(`../src/ts/${file}`, import.meta.url), "utf8"),
   );
 
-test("re-dispatched viewer events are declared as the viewer declares them", () => {
-  const redispatch = [
+const listed = (name) =>
+  [
     ...sources
       .join("\n")
-      .match(/const REDISPATCH = \[([\s\S]*?)\];/)[1]
+      .match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\]`))[1]
       .matchAll(/"([^"]+)"/g),
   ].map((match) => match[1]);
+
+test("re-dispatched viewer events are declared as the viewer declares them", () => {
+  const redispatch = listed("REDISPATCH");
   expect(redispatch.length).toBeGreaterThan(0);
   const upstream = Object.fromEntries(
     viewer.events.map((event) => [event.name, event]),
@@ -55,33 +58,28 @@ test("re-dispatched viewer events are declared as the viewer declares them", () 
   ).toEqual([...redispatch].sort());
 });
 
-test("inherited methods are declared as the viewer declares them", () => {
+test("forwarded methods are declared as the viewer declares them", () => {
   const upstream = Object.fromEntries(
     viewer.members
       .filter((member) => member.kind === "method")
       .map((member) => [member.name, member]),
   );
   const inherited = panel.members.filter((member) => member.inheritedFrom);
-  expect(inherited.map((member) => member.name).sort()).toEqual([
-    "agentConfig",
-    "agentPrompt",
-    "agentReset",
-    "copy",
-    "export",
-    "getColumnConfigDefaults",
-    "getPluginConfigDefaults",
-    "setColumnConfigDefaults",
-    "setCommandSchema",
-    "setPluginConfigDefaults",
-    "toggleWorkspaceConfig",
-  ]);
+  expect(inherited.map((member) => member.name).sort()).toEqual(
+    [
+      ...listed("IMMEDIATE"),
+      ...listed("QUEUED"),
+      ...listed("STATIC"),
+      "load",
+      "saveWorkspace",
+    ].sort(),
+  );
   for (const member of inherited) {
     const source = upstream[member.name];
     expect(source, `${member.name} is a viewer method`).toBeDefined();
-    // the viewer's static methods are instance methods here, run through the panel's queue
-    const returns = source.static
-      ? `Promise<${source.return.type.text}>`
-      : source.return.type.text;
+    // a queued method resolves with what the viewer's returns
+    const type = source.return.type.text;
+    const returns = type.startsWith("Promise<") ? type : `Promise<${type}>`;
     expect(member.description).toBe(source.description);
     const shape = (parameter) => ({
       name: parameter.name,
@@ -112,19 +110,4 @@ test("declared methods exist on the element", async ({ page }) => {
     return names.filter((name) => typeof element[name] !== "function");
   }, methods);
   expect(missing).toEqual([]);
-});
-
-test("all upstream configuration-default methods are exposed", () => {
-  const upstream = viewer.members.filter(
-    (member) =>
-      member.kind === "method" &&
-      /^(set|get)(Plugin|Column)ConfigDefaults$/.test(member.name),
-  );
-  expect(upstream).toHaveLength(4);
-  const methods = new Set(
-    panel.members
-      .filter((member) => member.kind === "method")
-      .map((member) => member.name),
-  );
-  for (const method of upstream) expect(methods.has(method.name)).toBe(true);
 });

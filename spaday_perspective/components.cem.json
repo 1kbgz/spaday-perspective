@@ -176,56 +176,28 @@
             {
               "kind": "method",
               "privacy": "public",
-              "name": "setPluginConfigDefaults",
-              "description": "Merge `defaults` into the `plugin_config` defaults every\n`<perspective-viewer>` on the page applies.\n\n```javascript\ncustomElements\n    .get(\"perspective-viewer\")\n    .setPluginConfigDefaults({ group_pad: 10 });\n```",
-              "parameters": [
-                { "name": "defaults", "type": { "text": "Record<string, unknown> | null" }, "description": "Values keyed like `plugin_config`, where `null` removes\na default, or `null` to clear the slot." },
-                { "name": "options", "optional": true, "type": { "text": "ConfigDefaultsOptions" }, "description": "`plugin` limits the defaults to one plugin." }
-              ],
+              "name": "agentConfig",
+              "description": "Configure the embedded LLM agent (see `prompt()`), replacing any prior\nconfiguration and conversation.\n\nThrows on an invalid `config`. Otherwise the agent is configured\nimmediately, and the returned `Promise` resolves once `config.docs`\n(if any) has loaded, rejecting if it fails to.\n\nThe agent core is provider-agnostic: one OpenAI-chat-completions\nprotocol over primitive connection fields. Exactly one of\n`config.url` or `config.engine` is required; the `providers` presets\nexported by this package are plain spreadable collections of these\nfields (`{...providers.anthropic, apiKey}`).\n\n- `config.url` - a full chat-completions endpoint URL (any\n  OpenAI-compatible service: Anthropic/Gemini compatibility endpoints,\n  LM Studio, Ollama, OpenRouter, a proxy...).\n- `config.engine` - an in-page engine object with an OpenAI-compatible\n  `chat.completions.create(request)` method (e.g. WebLLM's `MLCEngine`);\n  mutually exclusive with `url`.\n- `config.headers` - extra request headers, sent verbatim.\n- `config.apiKey` - sugar for the `Authorization: Bearer` header.\n- `config.model` - model id sent with each request; local servers and\n  engines generally answer with whatever model is loaded.\n- `config.name` - cosmetic label for the chat badge (presets set this).\n- `config.systemPrompt` - extra system-prompt context appended to the\n  agent's built-in instructions.\n- `config.maxTurns` - max model turns (tool-call rounds + the final\n  answer) per `prompt()` call. Defaults to 16.\n- `config.docs` - the agent metadata bundle, which supplies the\n  `search_docs` corpus and the rich tool parameter schemas: the packaged\n  `dist/docs/perspective-docs.json` asset as a parsed object (`import\n  docs from \"…json\" with { type: \"json\" }`), a `fetch()` `Response`, an\n  `ArrayBuffer`, a JSON string, or a `Promise` of any of those — and/or\n  an inline array of `{title?, text}` entries for host data definitions.\n  Omitted, `search_docs` searches an empty corpus and the parameter\n  schemas degrade to permissive objects.\n- `config.systemRole` - where the preamble (plus `systemPrompt`) is\n  placed: `\"system\"` (default) or `\"user\"`. Some engines refuse a system\n  message alongside `tools` because they substitute their own — WebLLM's\n  Hermes function calling throws `CustomSystemPromptError` on ANY system\n  message — and those need `\"user\"`, which folds the same text into the\n  opening user turn.\n- `config.entitlements` - access grants limiting which tools the agent\n  is offered (and may call): any of `\"read_view\"`, `\"configure_view\"`,\n  `\"manage_layout\"`, `\"read_docs\"`, `\"execute_code\"`, `\"read_data\"`.\n  Omitted, all but `\"execute_code\"` and `\"read_data\"` are granted;\n  `[\"read_view\", \"read_docs\"]` yields a read-only agent. Users may\n  switch granted entitlements off from the chat panel, never on.\n\n# JavaScript Examples\n\n```javascript\nimport { providers } from \"@perspective-dev/viewer\";\n\nviewer.agentConfig({\n    ...providers.anthropic,\n    apiKey: \"sk-ant-...\",\n    docs: fetch(\n        \"node_modules/@perspective-dev/viewer/dist/docs/perspective-docs.json\",\n    ),\n});\n```",
+              "parameters": [{ "name": "config", "type": { "text": "any" } }],
               "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {
               "kind": "method",
               "privacy": "public",
-              "name": "getPluginConfigDefaults",
-              "description": "The `plugin_config` defaults set by `setPluginConfigDefaults()`, one\nentry per slot.",
-              "return": { "type": { "text": "Promise<Array<{ plugin?: string; defaults: Record<string, unknown>; }>>" } },
+              "name": "agentPrompt",
+              "description": "Run one conversational turn of the embedded LLM agent (configured via\n`agentConfig()`), resolving with the agent's final text response after\nany tool calls have been applied to this element. Turns share a\nconversation history (and the chat sidebar's transcript) until\n`agentReset()`; a call made while a turn is already running rejects.\nTool activity is emitted as `perspective-agent-tool` CustomEvents on\nthis element. A failed turn rejects with an `Error` whose `retry()`\nmethod retries it, returning a `Promise` that settles like this one.\n\n# JavaScript Examples\n\n```javascript\nawait viewer.agentPrompt(\"Show me sales by region as a bar chart\");\n```",
+              "parameters": [{ "name": "prompt", "type": { "text": "string" } }],
+              "return": { "type": { "text": "Promise<any>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {
               "kind": "method",
               "privacy": "public",
-              "name": "setColumnConfigDefaults",
-              "description": "Merge `defaults` into the `columns_config` defaults every\n`<perspective-viewer>` on the page applies.\n\n```javascript\ncustomElements\n    .get(\"perspective-viewer\")\n    .setColumnConfigDefaults(\n        { date_format: { timeZone: \"UTC\" } },\n        { type: \"datetime\" },\n    );\n```",
-              "parameters": [
-                { "name": "defaults", "type": { "text": "Record<string, unknown> | null" }, "description": "Values keyed like one `columns_config` entry, where\n`null` removes a default, or `null` to clear the slot." },
-                { "name": "options", "optional": true, "type": { "text": "ColumnConfigDefaultsOptions" }, "description": "`plugin` limits the defaults to one plugin, `type` to\ncolumns of one view type." }
-              ],
-              "return": { "type": { "text": "Promise<void>" } },
+              "name": "agentReset",
+              "description": "Clear the agent's conversation (history and chat transcript), keeping\nits configuration. Cancels any in-flight turn.",
+              "return": { "type": { "text": "Promise<any>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "getColumnConfigDefaults",
-              "description": "The `columns_config` defaults set by `setColumnConfigDefaults()`, one\nentry per slot.",
-              "return": { "type": { "text": "Promise<Array<{ plugin?: string; type?: ColumnType; defaults: Record<string, unknown>; }>>" } },
-              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "saveWorkspace",
-              "description": "Save the whole workspace with retained_panel_configs_by_table metadata after queued work completes.",
-              "return": { "type": { "text": "Promise<unknown>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "save",
-              "description": "Compatibility workspace save using legacy closed_channels metadata.",
-              "return": { "type": { "text": "Promise<unknown>" } }
             },
             {
               "kind": "method",
@@ -260,10 +232,49 @@
             {
               "kind": "method",
               "privacy": "public",
-              "name": "agentConfig",
-              "description": "Configure the embedded LLM agent (see `prompt()`), replacing any prior\nconfiguration and conversation.\n\nThrows on an invalid `config`. Otherwise the agent is configured\nimmediately, and the returned `Promise` resolves once `config.docs`\n(if any) has loaded, rejecting if it fails to.\n\nThe agent core is provider-agnostic: one OpenAI-chat-completions\nprotocol over primitive connection fields. Exactly one of\n`config.url` or `config.engine` is required; the `providers` presets\nexported by this package are plain spreadable collections of these\nfields (`{...providers.anthropic, apiKey}`).\n\n- `config.url` - a full chat-completions endpoint URL (any\n  OpenAI-compatible service: Anthropic/Gemini compatibility endpoints,\n  LM Studio, Ollama, OpenRouter, a proxy...).\n- `config.engine` - an in-page engine object with an OpenAI-compatible\n  `chat.completions.create(request)` method (e.g. WebLLM's `MLCEngine`);\n  mutually exclusive with `url`.\n- `config.headers` - extra request headers, sent verbatim.\n- `config.apiKey` - sugar for the `Authorization: Bearer` header.\n- `config.model` - model id sent with each request; local servers and\n  engines generally answer with whatever model is loaded.\n- `config.name` - cosmetic label for the chat badge (presets set this).\n- `config.systemPrompt` - extra system-prompt context appended to the\n  agent's built-in instructions.\n- `config.maxTurns` - max model turns (tool-call rounds + the final\n  answer) per `prompt()` call. Defaults to 16.\n- `config.docs` - the agent metadata bundle, which supplies the\n  `search_docs` corpus and the rich tool parameter schemas: the packaged\n  `dist/docs/perspective-docs.json` asset as a parsed object (`import\n  docs from \"…json\" with { type: \"json\" }`), a `fetch()` `Response`, an\n  `ArrayBuffer`, a JSON string, or a `Promise` of any of those — and/or\n  an inline array of `{title?, text}` entries for host data definitions.\n  Omitted, `search_docs` searches an empty corpus and the parameter\n  schemas degrade to permissive objects.\n- `config.systemRole` - where the preamble (plus `systemPrompt`) is\n  placed: `\"system\"` (default) or `\"user\"`. Some engines refuse a system\n  message alongside `tools` because they substitute their own — WebLLM's\n  Hermes function calling throws `CustomSystemPromptError` on ANY system\n  message — and those need `\"user\"`, which folds the same text into the\n  opening user turn.\n- `config.entitlements` - access grants limiting which tools the agent\n  is offered (and may call): any of `\"read_view\"`, `\"configure_view\"`,\n  `\"manage_layout\"`, `\"read_docs\"`, `\"execute_code\"`, `\"read_data\"`.\n  Omitted, all but `\"execute_code\"` and `\"read_data\"` are granted;\n  `[\"read_view\", \"read_docs\"]` yields a read-only agent. Users may\n  switch granted entitlements off from the chat panel, never on.\n\n# JavaScript Examples\n\n```javascript\nimport { providers } from \"@perspective-dev/viewer\";\n\nviewer.agentConfig({\n    ...providers.anthropic,\n    apiKey: \"sk-ant-...\",\n    docs: fetch(\n        \"node_modules/@perspective-dev/viewer/dist/docs/perspective-docs.json\",\n    ),\n});\n```",
+              "name": "addPanel",
+              "description": "Add a new, independent panel to this viewer's layout, rendering the\nsupplied [`ViewerConfigInitial`] into it. Unlike [`Self::restore`]'s\nupdate-shaped argument, a new panel has no prior state, so `table`\nis REQUIRED — a table-less call rejects before the layout is\ntouched. The panel uses the default [`perspective_client::Client`]\n(the first passed to [`Self::load`]) to resolve its `table`. Returns\nthe generated panel id.\n\nThe element-level `settings` field does not exist on the argument\ntype (it is shared across the element, not per-panel).\n\n# Arguments\n\n- `config` - The new panel's initial config, whose `table` is required.\n- `options.wait_for_table` - when `true`, a `table` no loaded client\n  hosts yet creates the panel empty and pending until the table is\n  created, instead of the default rejection.",
               "parameters": [
-                { "name": "config", "type": { "text": "any" } }
+                { "name": "config", "type": { "text": "ViewerConfigInitial" } },
+                { "name": "options", "optional": true, "type": { "text": "AddPanelOptions | null" } }
+              ],
+              "return": { "type": { "text": "Promise<string>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "getPanelNames",
+              "description": "Get the ids of all panels in this viewer's layout, in insertion order.",
+              "return": { "type": { "text": "Promise<Array<any>>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "load",
+              "description": "Loads a [`Client`], or optionally [`Table`], or optionally a Javascript\n`Promise` which returns a [`Client`] or [`Table`], in this viewer.\n\nLoading a [`Client`] does not render, but subsequent calls to\n[`PerspectiveViewerElement::restore`] will use this [`Client`] to look\nup the proviced `table` name field for the provided\n[`ViewerConfigUpdate`].\n\nLoading a [`Table`] is equivalent to subsequently calling\n[`Self::restore`] with the `table` field set to [`Table::get_name`], and\nwill render the UI in its default state when [`Self::load`] resolves.\nIf you plan to call [`Self::restore`] anyway, prefer passing a\n[`Client`] argument to [`Self::load`] as it will conserve one render.\n\nWhen [`PerspectiveViewerElement::load`] resolves, the first frame of the\nUI + visualization is guaranteed to have been drawn. Awaiting the result\nof this method in a `try`/`catch` block will capture any errors\nthrown during the loading process, or from the [`Client`] `Promise`\nitself.\n\n[`PerspectiveViewerElement::load`] may also be called with a [`Table`],\nwhich is equivalent to:\n\n```javascript\nawait viewer.load(await table.get_client());\nawait viewer.restore({name: await table.get_name()})\n```\n\nIf you plan to call [`PerspectiveViewerElement::restore`] immediately\nafter [`PerspectiveViewerElement::load`] yourself, as is commonly\ndone when loading and configuring a new `<perspective-viewer>`, you\nshould use a [`Client`] as an argument and set the `table` field in the\nrestore call as\n\nA [`Table`] can be created using the\n[`@perspective-dev/client`](https://www.npmjs.com/package/@perspective-dev/client)\nlibrary from NPM (see [`perspective_js`] documentation for details).\n\n# JavaScript Examples\n\n```javascript\nimport perspective from \"@perspective-dev/client\";\n\nconst worker = await perspective.worker();\nviewer.load(worker);\n```\n\n... or\n\n```javascript\nconst table = await worker.table(data, {name: \"superstore\"});\nviewer.load(table);\n```\n\nComplete example:\n\n```javascript\nconst viewer = document.createElement(\"perspective-viewer\");\nconst worker = await perspective.worker();\n\nawait worker.table(\"x\\n1\", {name: \"table_one\"});\nawait viewer.load(worker);\nawait viewer.restore({table: \"table_one\", columns: [\"x\"]});\n```\n\n... or, if you don't want to pass your own arguments to `restore`:\n\n```javascript\nconst viewer = document.createElement(\"perspective-viewer\");\nconst worker = await perspective.worker();\n\nconst table = await worker.table(\"x\\n1\", {name: \"table_one\"});\nawait viewer.load(table);\n```",
+              "parameters": [{ "name": "client", "type": { "text": "Client | Table | Promise<Client | Table>" } }],
+              "return": { "type": { "text": "Promise<void>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "removePanel",
+              "description": "Remove the panel with id `name` from the layout, disposing its engines\n(its `View` is deleted and its `Table` reference released). The last\nremaining panel cannot be removed (resolves as a no-op). Resolves\nafter the panel's teardown run completes, carrying any teardown\nerror — previously fire-and-forget and silently dropped (invariant\nI6). See also [`Self::addPanel`].",
+              "parameters": [{ "name": "name", "type": { "text": "string" } }],
+              "return": { "type": { "text": "Promise<void>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "restore",
+              "description": "Restore a single panel from a full/partial\n[`perspective_js::JsViewConfig`] (its user-configurable state, including\nthe `Table` name) — the active panel, or a specific panel via the\noptional `{panel}` selector.\n\nIf `panel` names no existing panel, a NEW panel is created with that id\nand the config restored into it (an upsert). Creation REQUIRES a\n`table` — the same rule [`Self::addPanel`] enforces in its argument\ntype — and a would-create call without one REJECTS before any state\n(including `settings`) is applied: with no panel to target and no\n`table`, the patch has no data arrival path. In particular, on an\nelement with zero panels every `restore` must carry a `table`.\n\nOn an empty element with a pending [`Self::load`] whose payload is not\nyet classified, the active-target form (no `panel`) instead claims and\nrestores into that load's reserved first panel — see [`Self::load`].\n\nThis restores a SINGLE panel; a workspace config (with a `panels`\nmap) must be applied via [`Self::restoreWorkspace`] — its `panels` /\n`layout` keys are rejected here, as is any key the config format does\nnot define; a rejected config stamped by another release names that\nrelease in the error (upgrade those with `perspective-migrate`).\n\nOne of the best ways to use [`Self::restore`] is by first configuring\na `<perspective-viewer>` as you wish, then using either the `Debug`\npanel or \"Copy\" -> \"config.json\" from the toolbar menu to snapshot\nthe [`Self::restore`] argument as JSON.\n\n# Arguments\n\n- `update` - The config to restore to, as returned by [`Self::save`].\n- `options.panel` - The panel to target, or the active panel when\n  omitted.\n- `options.suppress_errors` - when `true`, a config that was applied and\n  then failed to render only rejects the returned `Promise`, without\n  raising the panel's visible error state.\n- `options.wait_for_table` - when `true`, a `table` no loaded client\n  hosts yet leaves the panel empty and pending until the table is\n  created, instead of the default error.\n\n# JavaScript Examples\n\nLoads a default plugin for the table named `\"superstore\"`:\n\n```javascript\nawait viewer.restore({table: \"superstore\"});\n```\n\nApply a `group_by` to the same `viewer` element, without\nmodifying/resetting other fields - you can omit the `table` field,\nthis has already been set once and is not modified:\n\n```javascript\nawait viewer.restore({group_by: [\"State\"]});\n```",
+              "parameters": [
+                { "name": "update", "type": { "text": "ViewerConfigUpdate" } },
+                { "name": "options", "optional": true, "type": { "text": "RestoreOptions | null" } }
               ],
               "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
@@ -271,20 +282,48 @@
             {
               "kind": "method",
               "privacy": "public",
-              "name": "agentPrompt",
-              "description": "Run one conversational turn of the embedded LLM agent (configured via\n`agentConfig()`), resolving with the agent's final text response after\nany tool calls have been applied to this element. Turns share a\nconversation history (and the chat sidebar's transcript) until\n`agentReset()`; a call made while a turn is already running rejects.\nTool activity is emitted as `perspective-agent-tool` CustomEvents on\nthis element. A failed turn rejects with an `Error` whose `retry()`\nmethod retries it, returning a `Promise` that settles like this one.\n\n# JavaScript Examples\n\n```javascript\nawait viewer.agentPrompt(\"Show me sales by region as a bar chart\");\n```",
+              "name": "restoreWorkspace",
+              "description": "Apply a [`WorkspaceConfigUpdate`] to the element — the multi-panel\ncounterpart of [`Self::restore`] and like it a field-wise update, where\nan absent field is unchanged, `null` resets and a value replaces.\n\n# Arguments\n\n- `update` - The workspace config update: a [`Self::saveWorkspace`]\n  token replaces every panel (`panels` is the whole set), while a token\n  without `panels` keeps them and `layout`, `active` and `masters` name\n  them by their existing ids.\n- `options.wait_for_table` - when `true`, a panel whose `table` no\n  loaded client hosts yet is created empty and pending until the table\n  is created, instead of the default error.\n\n# JavaScript Examples\n\n```javascript\nawait viewer.restoreWorkspace(await otherViewer.saveWorkspace());\n```\n\nCross-filter the current panels without re-creating them:\n\n```javascript\nawait viewer.restoreWorkspace({ global_filters: [[\"Region\", \"==\", \"West\"]] });\n```",
               "parameters": [
-                { "name": "prompt", "type": { "text": "string" } }
+                { "name": "update", "type": { "text": "WorkspaceConfigUpdate" } },
+                { "name": "options", "optional": true, "type": { "text": "RestoreWorkspaceOptions | null" } }
               ],
-              "return": { "type": { "text": "Promise<any>" } },
+              "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {
               "kind": "method",
               "privacy": "public",
-              "name": "agentReset",
-              "description": "Clear the agent's conversation (history and chat transcript), keeping\nits configuration. Cancels any in-flight turn.",
-              "return": { "type": { "text": "Promise<any>" } },
+              "name": "restyleElement",
+              "description": "Restyle all plugins from current document.\n\n<div class=\"warning\">\n\n[`Self::restyleElement`] _must_ be called for many runtime changes to\nCSS properties to be reflected in an already-rendered\n`<perspective-viewer>`, including a `prefers-color-scheme` change\nunder a preference-aware theme such as `\"Pro\"`.\n\n</div>\n\n# JavaScript Examples\n\n```javascript\nviewer.style = \"--psp--color: red\";\nawait viewer.restyleElement();\n```",
+              "return": { "type": { "text": "Promise<void>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "saveWorkspace",
+              "description": "Save the ENTIRE element to a [`WorkspaceConfig`]\n(`{version, active?, layout, panels, palette?, ...}`) — the\nmulti-panel counterpart of [`Self::save`]. Unlike [`Self::save`]\n(which emits a single `ViewerConfig` for one panel), this ALWAYS\nemits the workspace format, restorable via\n[`Self::restoreWorkspace`].\n\n# JavaScript Examples\n\n```javascript\nconst token = await viewer.saveWorkspace();\nawait viewer.restoreWorkspace(token);\n```",
+              "parameters": [{ "name": "options", "optional": true, "type": { "text": "SaveWorkspaceOptions | null" } }],
+              "return": { "type": { "text": "Promise<WorkspaceConfig>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "setActivePanel",
+              "description": "Make the panel with id `name` the active panel, re-targeting the\nsettings panel and status-bar toolbar (and the root's\nsession/renderer subscriptions) to its engines. Resolves after the\nactivation-chrome redraws on both sides of the switch have completed\n(invariant I6).",
+              "parameters": [{ "name": "name", "type": { "text": "string" } }],
+              "return": { "type": { "text": "Promise<void>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "toggleConfig",
+              "description": "Toggle (or force) the config panel open/closed.\n\n# Arguments\n\n- `force` - Force the state of the panel open or closed, or `None` to\n  toggle.\n\n# JavaScript Examples\n\n```javascript\nawait viewer.toggleConfig();\n```",
+              "parameters": [{ "name": "force", "optional": true, "type": { "text": "boolean | null" } }],
+              "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
             },
             {
@@ -295,6 +334,53 @@
               "parameters": [{ "name": "force", "optional": true, "type": { "text": "boolean | null" } }],
               "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "getColumnConfigDefaults",
+              "description": "The `columns_config` defaults set by `setColumnConfigDefaults()`, one\nentry per slot.",
+              "return": { "type": { "text": "Promise<Array<{ plugin?: string; type?: ColumnType; defaults: Record<string, unknown>; }>>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "getPluginConfigDefaults",
+              "description": "The `plugin_config` defaults set by `setPluginConfigDefaults()`, one\nentry per slot.",
+              "return": { "type": { "text": "Promise<Array<{ plugin?: string; defaults: Record<string, unknown>; }>>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "setColumnConfigDefaults",
+              "description": "Merge `defaults` into the `columns_config` defaults every\n`<perspective-viewer>` on the page applies.\n\n```javascript\ncustomElements\n    .get(\"perspective-viewer\")\n    .setColumnConfigDefaults(\n        { date_format: { timeZone: \"UTC\" } },\n        { type: \"datetime\" },\n    );\n```",
+              "parameters": [
+                { "name": "defaults", "type": { "text": "Record<string, unknown> | null" }, "description": "Values keyed like one `columns_config` entry, where\n`null` removes a default, or `null` to clear the slot." },
+                { "name": "options", "optional": true, "type": { "text": "ColumnConfigDefaultsOptions" }, "description": "`plugin` limits the defaults to one plugin, `type` to\ncolumns of one view type." }
+              ],
+              "return": { "type": { "text": "Promise<void>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "setPluginConfigDefaults",
+              "description": "Merge `defaults` into the `plugin_config` defaults every\n`<perspective-viewer>` on the page applies.\n\n```javascript\ncustomElements\n    .get(\"perspective-viewer\")\n    .setPluginConfigDefaults({ group_pad: 10 });\n```",
+              "parameters": [
+                { "name": "defaults", "type": { "text": "Record<string, unknown> | null" }, "description": "Values keyed like `plugin_config`, where `null` removes\na default, or `null` to clear the slot." },
+                { "name": "options", "optional": true, "type": { "text": "ConfigDefaultsOptions" }, "description": "`plugin` limits the defaults to one plugin." }
+              ],
+              "return": { "type": { "text": "Promise<void>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
+              "name": "save",
+              "description": "Compatibility workspace save using legacy closed_channels metadata.",
+              "return": { "type": { "text": "Promise<unknown>" } }
             },
             {
               "kind": "method",
@@ -355,22 +441,14 @@
               "privacy": "public",
               "name": "savePortableWorkspace",
               "description": "Compatibility alias for saveWorkspace().",
-              "return": {
-                "type": {
-                  "text": "Promise<unknown>"
-                }
-              }
+              "return": { "type": { "text": "Promise<unknown>" } }
             },
             {
               "kind": "method",
               "privacy": "public",
               "name": "saveClean",
               "description": "Compatibility alias for save(), writing legacy closed_channels metadata.",
-              "return": {
-                "type": {
-                  "text": "Promise<unknown>"
-                }
-              }
+              "return": { "type": { "text": "Promise<unknown>" } }
             }
           ]
         }

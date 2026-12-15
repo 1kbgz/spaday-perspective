@@ -7,11 +7,7 @@ import type {
   PerspectiveViewerElementExt,
 } from "@perspective-dev/viewer";
 import PERSPECTIVE_THEMES from "@perspective-dev/viewer/dist/css/themes.css";
-import {
-  DEFAULT_COPY_METHOD,
-  installClipboard,
-  type ClipboardViewer,
-} from "./clipboard.js";
+import { DEFAULT_COPY_METHOD, installClipboard } from "./clipboard.js";
 import { ICON_STYLES } from "./icons.js";
 import { errorMessage, sameConfig, validateConfig } from "./config.js";
 import {
@@ -23,6 +19,7 @@ import {
   validatorReady,
   type PanelConfig,
   type Workspace,
+  type WorkspaceUpdate,
 } from "./workspace.js";
 
 export {
@@ -264,6 +261,7 @@ const ready = Promise.all([
   )
   .then(() => customElements.whenDefined("perspective-viewer"))
   .then(() => {
+    injectStyles();
     if (!customElements.get("perspective-panel"))
       customElements.define("perspective-panel", PerspectivePanel);
   });
@@ -319,15 +317,11 @@ perspective-panel > perspective-viewer[theme="Pro"] [theme="Pro"] { color-scheme
 :where(.wa-light) { color-scheme: light; }
 `;
 
-let stylesInjected = false;
-
 function hasOwn(object: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
 function injectStyles(): void {
-  if (stylesInjected || typeof document === "undefined") return;
-  stylesInjected = true;
   const style = document.createElement("style");
   style.textContent =
     PERSPECTIVE_THEMES.toString() + COLOR_SCHEME_STYLES + ICON_STYLES;
@@ -340,41 +334,59 @@ function wsUrl(url: string): string {
   return `${scheme}://${location.host}${url.startsWith("/") ? "" : "/"}${url}`;
 }
 
-// Perspective 5's `<perspective-viewer>` is the multi-panel workspace element
-// (the separate `<perspective-workspace>` is gone): `load(client)` binds every
-// server table, `restoreWorkspace`/`saveWorkspace` carry the whole-element
-// config (the single-panel `restore`/`save` are the per-panel forms). The element
-// auto-sizes, so no manual resize plumbing.
-type Viewer = ClipboardViewer &
-  Pick<
-    HTMLPerspectiveViewerElement,
-    | "export"
-    | "getClient"
-    | "setCommandSchema"
-    | "agentConfig"
-    | "agentPrompt"
-    | "agentReset"
-    | "toggleWorkspaceConfig"
-  > & {
-    load(client: unknown): Promise<void>;
-    restore(
-      config: unknown,
-      options?: { panel?: string; wait_for_table?: boolean },
-    ): Promise<void>;
-    removePanel(id: string): Promise<unknown>;
-    restoreWorkspace(
-      config: unknown,
-      options?: { wait_for_table?: boolean },
-    ): Promise<void>;
-    saveWorkspace(): Promise<unknown>;
-    flush(): Promise<unknown>;
-    restyleElement(): Promise<unknown>;
-    resetThemes(themes?: string[] | null): Promise<unknown>;
-    setAutoSize(autosize: boolean): void;
-    setAutoPause(autopause: boolean): Promise<unknown>;
-    setThrottle(val?: number | null): void;
-    toggleConfig(force?: boolean | null): Promise<unknown>;
-  };
+// Perspective's own methods, forwarded to the viewer by name.
+//
+// These act at once: within the user gesture that calls them, or before anything is loaded.
+const IMMEDIATE = [
+  "agentConfig",
+  "agentPrompt",
+  "agentReset",
+  "copy",
+  "export",
+  "setCommandSchema",
+] as const;
+
+// These take their turn behind the loads and restores already asked for.
+const QUEUED = [
+  "addPanel",
+  "getPanelNames",
+  "removePanel",
+  "restore",
+  "restoreWorkspace",
+  "restyleElement",
+  "setActivePanel",
+  "toggleConfig",
+  "toggleWorkspaceConfig",
+] as const;
+
+// These are the viewer class's own and apply to the whole page. Set them before loading.
+const STATIC = [
+  "getColumnConfigDefaults",
+  "getPluginConfigDefaults",
+  "setColumnConfigDefaults",
+  "setPluginConfigDefaults",
+] as const;
+
+type Queued<T, Name extends keyof T> = {
+  [K in Name]: T[K] extends (...args: infer Args) => infer Result
+    ? (...args: Args) => Promise<Awaited<Result>>
+    : never;
+};
+
+type Forwarded = Pick<
+  HTMLPerspectiveViewerElement,
+  (typeof IMMEDIATE)[number]
+> &
+  Queued<HTMLPerspectiveViewerElement, (typeof QUEUED)[number]> &
+  Queued<PerspectiveViewerElementExt, (typeof STATIC)[number]>;
+
+type Client = Parameters<HTMLPerspectiveViewerElement["load"]>[0];
+
+function call(target: object, name: string, args: unknown[]): unknown {
+  return (target as Record<string, (...args: unknown[]) => unknown>)[name](
+    ...args,
+  );
+}
 
 function migrateConfigured(authored: PerspectiveConfig): Workspace | undefined {
   const field = authored.workspace != null ? "workspace" : "layout";
@@ -384,8 +396,38 @@ function migrateConfigured(authored: PerspectiveConfig): Workspace | undefined {
     : migrateConfig(workspace, `config.${field}`);
 }
 
-class PerspectivePanel extends HTMLElement {
-  #viewer: Viewer | null = null;
+// the forwarded methods are defined on the prototype by name, so the base carries their types
+class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
+  Forwarded) {
+  static {
+    const forward = (
+      names: readonly string[],
+      run: (panel: PerspectivePanel, name: string, args: unknown[]) => unknown,
+    ) => {
+      for (const name of names)
+        Object.defineProperty(this.prototype, name, {
+          configurable: true,
+          value(this: PerspectivePanel, ...args: unknown[]) {
+            return run(this, name, args);
+          },
+        });
+    };
+    forward(IMMEDIATE, (panel, name, args) => call(panel.#viewer, name, args));
+    forward(QUEUED, (panel, name, args) => {
+      const sent = structuredClone(args); // the caller's object may change before its turn
+      return panel.#enqueue(() =>
+        call(panel.#viewer, name, panel.#bindArguments(name, sent)),
+      );
+    });
+    forward(STATIC, (panel, name, args) =>
+      panel.#enqueue(() =>
+        call(customElements.get("perspective-viewer"), name, args),
+      ),
+    );
+  }
+
+  // `<perspective-panel>` is defined after `<perspective-viewer>`, so this is always a working one
+  readonly #viewer = document.createElement("perspective-viewer");
   #config: PerspectiveConfig = {};
   #authoredConfig: PerspectiveConfig = {};
   #connection: string | null = null;
@@ -409,12 +451,47 @@ class PerspectivePanel extends HTMLElement {
   #retainedPanelConfigsByTable = new Map<string, PanelConfig>();
   #clipboard: ReturnType<typeof installClipboard> | null = null;
   #copyMethod: ExportMethod = DEFAULT_COPY_METHOD;
-  #pendingCommandSchema: Parameters<
-    HTMLPerspectiveViewerElement["setCommandSchema"]
-  > | null = null;
+
+  constructor() {
+    super();
+    // the viewer has no intrinsic height; fill the panel, which the embedder sizes
+    this.#viewer.style.height = "100%";
+    this.#viewer.addEventListener("perspective-config-update", (event) => {
+      // Perspective releases this callback after dispatch; read it synchronously.
+      const config = (
+        event as unknown as CustomEvent<{
+          getConfig?: () => PanelConfig & { settings?: boolean };
+        }>
+      ).detail?.getConfig?.();
+      if (
+        config &&
+        this.#hasTable(config.table) &&
+        this.#isConfigured(config, config.table)
+      ) {
+        // The event carries the element-level config; `settings` is the sidebar state, which a
+        // per-panel config may not name (5.7 rejects unknown keys on restore).
+        delete config.settings;
+        this.#retainedPanelConfigsByTable.set(
+          config.table,
+          structuredClone(config),
+        );
+      }
+    });
+    for (const name of REDISPATCH) {
+      (this.#viewer as HTMLElement).addEventListener(name, (event) => {
+        if (event.bubbles) return;
+        this.dispatchEvent(
+          new CustomEvent(name, {
+            detail: (event as CustomEvent).detail,
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      });
+    }
+  }
 
   connectedCallback(): void {
-    injectStyles();
     // properties set before the element was defined shadow its accessors; hand them over
     for (const name of [...PROPERTIES, ...Object.keys(REMOVED)]) {
       if (!hasOwn(this, name)) continue;
@@ -432,45 +509,9 @@ class PerspectivePanel extends HTMLElement {
         );
       }
     }
-    if (!this.#viewer) {
+    if (this.#viewer.parentNode !== this) {
       this.style.display ||= "block";
-      this.#viewer = document.createElement("perspective-viewer") as Viewer;
-      // the viewer has no intrinsic height; fill the panel, which the embedder sizes
-      this.#viewer.style.height = "100%";
       this.appendChild(this.#viewer);
-      this.#viewer.addEventListener("perspective-config-update", (event) => {
-        // Perspective releases this callback after dispatch; read it synchronously.
-        const config = (
-          event as CustomEvent<{
-            getConfig?: () => PanelConfig & { settings?: boolean };
-          }>
-        ).detail?.getConfig?.();
-        if (
-          config &&
-          this.#hasTable(config.table) &&
-          this.#isConfigured(config, config.table)
-        ) {
-          // The event carries the element-level config; `settings` is the sidebar state, which a
-          // per-panel config may not name (5.7 rejects unknown keys on restore).
-          delete config.settings;
-          this.#retainedPanelConfigsByTable.set(
-            config.table,
-            structuredClone(config),
-          );
-        }
-      });
-      for (const name of REDISPATCH) {
-        this.#viewer.addEventListener(name, (event) => {
-          if (event.bubbles) return;
-          this.dispatchEvent(
-            new CustomEvent(name, {
-              detail: (event as CustomEvent).detail,
-              bubbles: true,
-              composed: true,
-            }),
-          );
-        });
-      }
     }
     this.#clipboard ??= installClipboard(
       this,
@@ -482,8 +523,8 @@ class PerspectivePanel extends HTMLElement {
   }
 
   /** The underlying `<perspective-viewer>` — the escape hatch for its imperative/query
-   * API (`getTable`, `download`, `copy`, `getSelection`, agent methods, ...). */
-  get viewer(): HTMLElement | null {
+   * API (`getTable`, `download`, `getSelection`, ...). */
+  get viewer(): HTMLPerspectiveViewerElement {
     return this.#viewer;
   }
 
@@ -494,134 +535,17 @@ class PerspectivePanel extends HTMLElement {
     this.#unfollowColorScheme = null;
   }
 
-  /** Page-wide Perspective defaults; set before loading/restoring any workspace. */
-  setPluginConfigDefaults(
-    ...args: Parameters<PerspectiveViewerElementExt["setPluginConfigDefaults"]>
-  ): Promise<
-    ReturnType<PerspectiveViewerElementExt["setPluginConfigDefaults"]>
-  > {
-    return this.#enqueue(() => {
-      const Viewer = customElements.get(
-        "perspective-viewer",
-      ) as unknown as PerspectiveViewerElementExt;
-      return Viewer.setPluginConfigDefaults(...args);
-    });
-  }
-
-  /** Page-wide Perspective defaults; set before loading/restoring any workspace. */
-  getPluginConfigDefaults(
-    ...args: Parameters<PerspectiveViewerElementExt["getPluginConfigDefaults"]>
-  ): Promise<
-    ReturnType<PerspectiveViewerElementExt["getPluginConfigDefaults"]>
-  > {
-    return this.#enqueue(() => {
-      const Viewer = customElements.get(
-        "perspective-viewer",
-      ) as unknown as PerspectiveViewerElementExt;
-      return Viewer.getPluginConfigDefaults(...args);
-    });
-  }
-
-  /** Page-wide Perspective defaults; set before loading/restoring any workspace. */
-  setColumnConfigDefaults(
-    ...args: Parameters<PerspectiveViewerElementExt["setColumnConfigDefaults"]>
-  ): Promise<
-    ReturnType<PerspectiveViewerElementExt["setColumnConfigDefaults"]>
-  > {
-    return this.#enqueue(() => {
-      const Viewer = customElements.get(
-        "perspective-viewer",
-      ) as unknown as PerspectiveViewerElementExt;
-      return Viewer.setColumnConfigDefaults(...args);
-    });
-  }
-
-  /** Page-wide Perspective defaults; set before loading/restoring any workspace. */
-  getColumnConfigDefaults(
-    ...args: Parameters<PerspectiveViewerElementExt["getColumnConfigDefaults"]>
-  ): Promise<
-    ReturnType<PerspectiveViewerElementExt["getColumnConfigDefaults"]>
-  > {
-    return this.#enqueue(() => {
-      const Viewer = customElements.get(
-        "perspective-viewer",
-      ) as unknown as PerspectiveViewerElementExt;
-      return Viewer.getColumnConfigDefaults(...args);
-    });
-  }
-
-  /** The viewer's `setCommandSchema`. Called before the panel is connected, the schema is held and
-   * set ahead of the first restore. */
-  setCommandSchema(
-    ...args: Parameters<HTMLPerspectiveViewerElement["setCommandSchema"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["setCommandSchema"]> {
-    if (this.#viewer) {
-      this.#pendingCommandSchema = null;
-      return this.#viewer.setCommandSchema(...args);
-    }
-    this.#pendingCommandSchema = args;
-    return Promise.resolve();
-  }
-
-  /** The viewer's `agentConfig`. */
-  agentConfig(
-    ...args: Parameters<HTMLPerspectiveViewerElement["agentConfig"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["agentConfig"]> {
-    if (!this.#viewer) throw new Error("Perspective panel is not connected");
-    return this.#viewer.agentConfig(...args);
-  }
-
-  /** The viewer's `agentPrompt`. */
-  agentPrompt(
-    ...args: Parameters<HTMLPerspectiveViewerElement["agentPrompt"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["agentPrompt"]> {
-    return this.#viewer
-      ? this.#viewer.agentPrompt(...args)
-      : Promise.reject(new Error("Perspective panel is not connected"));
-  }
-
-  /** The viewer's `agentReset`. */
-  agentReset(
-    ...args: Parameters<HTMLPerspectiveViewerElement["agentReset"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["agentReset"]> {
-    return this.#viewer
-      ? this.#viewer.agentReset(...args)
-      : Promise.reject(new Error("Perspective panel is not connected"));
-  }
-
-  /** The viewer's `toggleWorkspaceConfig`. */
-  toggleWorkspaceConfig(
-    ...args: Parameters<HTMLPerspectiveViewerElement["toggleWorkspaceConfig"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["toggleWorkspaceConfig"]> {
-    return this.#viewer
-      ? this.#viewer.toggleWorkspaceConfig(...args)
-      : Promise.reject(new Error("Perspective panel is not connected"));
-  }
-
-  /** The viewer's `copy`: a panel's view to the clipboard, called from within a user gesture. */
-  copy(
-    ...args: Parameters<HTMLPerspectiveViewerElement["copy"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["copy"]> {
-    return this.#viewer
-      ? this.#viewer.copy(...args)
-      : Promise.reject(new Error("Perspective panel is not connected"));
-  }
-
-  /** The viewer's `export`: a panel's view as data in the method's format. */
-  export(
-    ...args: Parameters<HTMLPerspectiveViewerElement["export"]>
-  ): ReturnType<HTMLPerspectiveViewerElement["export"]> {
-    return this.#viewer
-      ? this.#viewer.export(...args)
-      : Promise.reject(new Error("Perspective panel is not connected"));
+  /** The viewer's `load`, ahead of the queue: whatever is asked for next waits for the client, and
+   * `config.workspace` is restored onto it. Resolves once both are done. */
+  load(client: Client): Promise<void> {
+    return this.#apply(this.#viewer.load(client));
   }
 
   // A drawn panel keeps the colors it was drawn with until it is restyled. Page modes are classes,
   // and a class can change any ancestor's `color-scheme`, so the one computed here is compared.
   #followColorScheme(): void {
     if (this.#unfollowColorScheme) return;
-    const restyle = () =>
-      void this.#enqueue(() => this.#viewer?.restyleElement());
+    const restyle = () => void this.restyleElement();
     let scheme = getComputedStyle(this).colorScheme;
     const observer = new MutationObserver(() => {
       const next = getComputedStyle(this).colorScheme;
@@ -669,7 +593,7 @@ class PerspectivePanel extends HTMLElement {
     if (names != null && !Array.isArray(names))
       throw new TypeError("themes: expected array");
     this.#themes = names ?? null;
-    this.#enqueue(() => this.#viewer?.resetThemes(this.#themes));
+    this.#enqueue(() => this.#viewer.resetThemes(this.#themes));
   }
   get themes(): string[] | null {
     return this.#themes;
@@ -677,7 +601,7 @@ class PerspectivePanel extends HTMLElement {
 
   set autosize(autosize: boolean) {
     this.#autosize = !!autosize;
-    this.#enqueue(() => this.#viewer?.setAutoSize(this.#autosize!));
+    this.#enqueue(() => this.#viewer.setAutoSize(this.#autosize!));
   }
   get autosize(): boolean | null {
     return this.#autosize;
@@ -685,7 +609,7 @@ class PerspectivePanel extends HTMLElement {
 
   set autopause(autopause: boolean) {
     this.#autopause = !!autopause;
-    this.#enqueue(() => this.#viewer?.setAutoPause(this.#autopause!));
+    this.#enqueue(() => this.#viewer.setAutoPause(this.#autopause!));
   }
   get autopause(): boolean | null {
     return this.#autopause;
@@ -693,7 +617,7 @@ class PerspectivePanel extends HTMLElement {
 
   set throttle(val: number | null) {
     this.#throttle = val;
-    this.#enqueue(() => this.#viewer?.setThrottle(this.#throttle));
+    this.#enqueue(() => this.#viewer.setThrottle(this.#throttle));
   }
   get throttle(): number | null {
     return this.#throttle;
@@ -709,12 +633,7 @@ class PerspectivePanel extends HTMLElement {
   }
 
   #enqueue<T>(step: () => T | Promise<T>): Promise<T> {
-    const queued = this.#queue
-      .catch(() => {})
-      .then(async () => {
-        await ready;
-        return await step();
-      });
+    const queued = this.#queue.catch(() => {}).then(step);
     this.#queue = queued;
     return queued;
   }
@@ -750,13 +669,33 @@ class PerspectivePanel extends HTMLElement {
     config = this.#config,
   ): T {
     const names = this.#clientNames(config);
-    if (!names || typeof panel.table !== "string") return panel;
+    if (!names || typeof panel?.table !== "string") return panel;
     const mirrored = this.#isMirrored(panel.table, config);
     if (mirrored && panel.client === undefined)
       return { ...panel, client: names.mirror };
     if (!mirrored && panel.client === names.mirror)
       return { ...panel, client: names.server };
     return panel;
+  }
+
+  #bindWorkspace<T extends Pick<WorkspaceUpdate, "panels" | "derived_tables">>(
+    workspace: T,
+    config = this.#config,
+  ): T {
+    for (const section of [workspace?.panels, workspace?.derived_tables])
+      for (const [id, entry] of Object.entries(section ?? {}))
+        if (entry)
+          (section as Record<string, unknown>)[id] = this.#bind(entry, config);
+    return workspace;
+  }
+
+  // The one thing added to a forwarded call: the client name of a mirrored table.
+  #bindArguments(name: string, [first, ...rest]: unknown[]): unknown[] {
+    if (name === "addPanel" || name === "restore")
+      return [this.#bind(first as Partial<PanelConfig>), ...rest];
+    if (name === "restoreWorkspace")
+      return [this.#bindWorkspace(first as WorkspaceUpdate), ...rest];
+    return [first, ...rest];
   }
 
   // Whether a panel shows the configured copy of a table. One opened on the other copy is the
@@ -795,7 +734,6 @@ class PerspectivePanel extends HTMLElement {
     workspace: Workspace,
     config = this.#config,
   ): Promise<void> {
-    if (!this.#viewer) return;
     const prepared = structuredClone(workspace);
     // a saved workspace omits `active` when its sidebar is closed, where an update would keep it open
     prepared.active ??= null;
@@ -810,10 +748,7 @@ class PerspectivePanel extends HTMLElement {
     }
     delete prepared.retained_panel_configs_by_table;
     delete prepared.closed_channels;
-    for (const [id, panel] of Object.entries(prepared.panels ?? {}))
-      prepared.panels![id] = this.#bind(panel, config);
-    for (const [name, derived] of Object.entries(prepared.derived_tables ?? {}))
-      if (derived) prepared.derived_tables![name] = this.#bind(derived, config);
+    this.#bindWorkspace(prepared, config);
     this.#rememberPanelConfigs(prepared, config);
     if (config.restore_selected_tabs_only && prepared.panels) {
       const keep = new Set<string>();
@@ -873,7 +808,7 @@ class PerspectivePanel extends HTMLElement {
         delete prepared.panels;
       }
     }
-    await this.#viewer.restoreWorkspace(prepared, {
+    await this.#viewer.restoreWorkspace(prepared as WorkspaceUpdate, {
       wait_for_table: !!config.wait_for_table,
     });
     await this.#viewer.flush();
@@ -883,8 +818,7 @@ class PerspectivePanel extends HTMLElement {
   openTablePanel(name: string): Promise<void> {
     return this.#enqueue(async () => {
       if (!this.#hasTable(name)) throw new Error(`Unknown table: ${name}`);
-      if (!this.#loaded || !this.#viewer)
-        throw new Error("Perspective panel is not ready");
+      if (!this.#loaded) throw new Error("Perspective panel is not ready");
       const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       this.#rememberPanelConfigs(workspace);
       const existing = Object.entries(workspace.panels ?? {}).find(
@@ -895,7 +829,7 @@ class PerspectivePanel extends HTMLElement {
           if (stack.tabs.includes(existing))
             stack.selected = stack.tabs.indexOf(existing);
         }
-        await this.#viewer.restoreWorkspace({ layout: workspace.layout });
+        await this.#viewer.restoreWorkspace({ layout: workspace.layout! });
         return;
       }
       const panels = (workspace.panels ??= {});
@@ -937,8 +871,7 @@ class PerspectivePanel extends HTMLElement {
     const patch = structuredClone(options);
     return this.#enqueue(async () => {
       if (!this.#hasTable(name)) throw new Error(`Unknown table: ${name}`);
-      if (!this.#loaded || !this.#viewer)
-        throw new Error("Perspective panel is not ready");
+      if (!this.#loaded) throw new Error("Perspective panel is not ready");
       if (!patch || typeof patch !== "object" || Array.isArray(patch))
         throw new TypeError("options: expected object");
       if (
@@ -1018,7 +951,7 @@ class PerspectivePanel extends HTMLElement {
       }
       stack.selected = stack.tabs.indexOf(id);
       await this.#viewer.restoreWorkspace({
-        layout: workspace.layout,
+        layout: workspace.layout!,
       });
       await this.#viewer.flush();
       this.#rememberPanelConfigs(
@@ -1032,8 +965,7 @@ class PerspectivePanel extends HTMLElement {
   closeTablePanels(name: string): Promise<void> {
     return this.#enqueue(async () => {
       if (!this.#hasTable(name)) throw new Error(`Unknown table: ${name}`);
-      if (!this.#loaded || !this.#viewer)
-        throw new Error("Perspective panel is not ready");
+      if (!this.#loaded) throw new Error("Perspective panel is not ready");
       const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       this.#rememberPanelConfigs(workspace);
       const panels = Object.fromEntries(
@@ -1071,8 +1003,7 @@ class PerspectivePanel extends HTMLElement {
       } catch (error) {
         throw new TypeError(`config: ${errorMessage(error)}`);
       }
-      if (!this.#loaded || !this.#viewer)
-        throw new Error("Perspective panel is not ready");
+      if (!this.#loaded) throw new Error("Perspective panel is not ready");
       const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       if (!hasOwn(workspace.panels ?? {}, id))
         throw new Error(`Unknown panel: ${id}`);
@@ -1103,97 +1034,102 @@ class PerspectivePanel extends HTMLElement {
     for (const key of this.#mirrors.splice(0)) await releaseMirror(key);
   }
 
-  #apply(): void {
+  // Connect and restore whatever the latest `config` asks for, after `loading` if a client was
+  // handed to the panel. A step overtaken by a later one leaves the work to it.
+  #apply(loading?: Promise<void>): Promise<void> {
     const config = this.#config;
     const generation = ++this.#configGeneration;
-    this.#queue = this.#queue
-      .catch(() => {})
-      .then(async () => {
-        await ready;
-        if (!this.#viewer || generation !== this.#configGeneration) return;
-        try {
-          const commands = this.#pendingCommandSchema;
-          this.#pendingCommandSchema = null;
-          if (commands) await this.#viewer.setCommandSchema(...commands);
-          if (this.#unchecked) {
-            validateConfig(this.#authoredConfig, validator);
-            this.#workspace = migrateConfigured(this.#authoredConfig);
-            this.#unchecked = false;
-          }
-          const mirrored = this.#mirroredTables(config);
-          const mirroredKey = JSON.stringify(mirrored);
-          const connection = JSON.stringify([
-            config.ws_url,
-            config.ws_name ?? null,
-          ]);
-          if (
-            config.ws_url &&
-            (connection !== this.#connection ||
-              mirroredKey !== this.#lastMirrored)
-          ) {
-            this.#connection = connection;
-            this.#lastMirrored = mirroredKey;
-            await this.#teardownMirrors();
-            const remote = await sharedClient(config.ws_url, config.ws_name);
-            if (mirrored.length) {
-              const worker = await mirrorWorker(config.ws_url);
-              for (const t of mirrored) {
-                this.#mirrors.push(await acquireMirror(config.ws_url, t));
-              }
-              if (!this.#loadedMirrorWorkers.has(worker)) {
-                this.#loadedMirrorWorkers.add(worker);
-                await this.#viewer.load(worker);
-              }
-            }
-            await this.#viewer.load(remote);
-            this.#loaded = true;
-          }
-          if (config.local && !this.#localLoaded) {
-            this.#localLoaded = true;
-            await this.#viewer.load(await sharedWorker());
-            this.#loaded = true;
-          }
-          if (generation !== this.#configGeneration) return;
-          if (this.#loaded && this.#workspace) {
-            const workspace = JSON.stringify(config.workspace);
-            if (workspace !== this.#lastWorkspace) {
-              // Perspective 5.5 errors on a `table` no loaded client hosts; `wait_for_table`
-              // restores the earlier behavior, a pending panel that fills once it is created
-              this.#retainedPanelConfigsByTable.clear();
-              this.#lastWorkspace = null;
-              await this.#restoreWorkspace(this.#workspace, config);
-              this.#lastWorkspace = workspace;
-            } else if (
-              !!config.restore_selected_tabs_only !== this.#lastSelectedTabsOnly
-            ) {
-              await this.#restoreWorkspace(
-                (await this.#viewer.saveWorkspace()) as Workspace,
-                config,
-              );
-            }
-          }
-          if (generation !== this.#configGeneration) return;
-          this.#lastSelectedTabsOnly = !!config.restore_selected_tabs_only;
-          // one-shot readiness: connected, tables loaded, and the initial workspace
-          // config (when the config carries one) applied and rendered — the stable
-          // signal a branded startup overlay can key off, unlike
-          // perspective-config-update, which describes config changes and never
-          // fires when initialization fails
-          await this.#notifyReady();
-        } catch (error) {
-          // surface (don't swallow) apply failures; the queue itself stays alive,
-          // and hosts can swap a loader for an error state
-          console.error("perspective-panel: config apply failed", error);
-          this.dispatchEvent(
-            new CustomEvent("perspective-error", {
-              detail: error,
-              bubbles: true,
-              composed: true,
-            }),
-          );
-          throw error;
+    loading?.catch(() => {}); // reported by the step below once its turn comes
+    return this.#enqueue(async () => {
+      try {
+        if (loading) {
+          await loading;
+          this.#loaded = true;
         }
-      });
+        if (
+          this.#viewer.parentNode !== this ||
+          generation !== this.#configGeneration
+        )
+          return;
+        if (this.#unchecked) {
+          validateConfig(this.#authoredConfig, validator);
+          this.#workspace = migrateConfigured(this.#authoredConfig);
+          this.#unchecked = false;
+        }
+        const mirrored = this.#mirroredTables(config);
+        const mirroredKey = JSON.stringify(mirrored);
+        const connection = JSON.stringify([
+          config.ws_url,
+          config.ws_name ?? null,
+        ]);
+        if (
+          config.ws_url &&
+          (connection !== this.#connection ||
+            mirroredKey !== this.#lastMirrored)
+        ) {
+          this.#connection = connection;
+          this.#lastMirrored = mirroredKey;
+          await this.#teardownMirrors();
+          const remote = await sharedClient(config.ws_url, config.ws_name);
+          if (mirrored.length) {
+            const worker = await mirrorWorker(config.ws_url);
+            for (const t of mirrored) {
+              this.#mirrors.push(await acquireMirror(config.ws_url, t));
+            }
+            if (!this.#loadedMirrorWorkers.has(worker)) {
+              this.#loadedMirrorWorkers.add(worker);
+              await this.#viewer.load(worker);
+            }
+          }
+          await this.#viewer.load(remote);
+          this.#loaded = true;
+        }
+        if (config.local && !this.#localLoaded) {
+          this.#localLoaded = true;
+          await this.#viewer.load(await sharedWorker());
+          this.#loaded = true;
+        }
+        if (generation !== this.#configGeneration) return;
+        if (this.#loaded && this.#workspace) {
+          const workspace = JSON.stringify(config.workspace);
+          if (workspace !== this.#lastWorkspace) {
+            // Perspective 5.5 errors on a `table` no loaded client hosts; `wait_for_table`
+            // restores the earlier behavior, a pending panel that fills once it is created
+            this.#retainedPanelConfigsByTable.clear();
+            this.#lastWorkspace = null;
+            await this.#restoreWorkspace(this.#workspace, config);
+            this.#lastWorkspace = workspace;
+          } else if (
+            !!config.restore_selected_tabs_only !== this.#lastSelectedTabsOnly
+          ) {
+            await this.#restoreWorkspace(
+              (await this.#viewer.saveWorkspace()) as Workspace,
+              config,
+            );
+          }
+        }
+        if (generation !== this.#configGeneration) return;
+        this.#lastSelectedTabsOnly = !!config.restore_selected_tabs_only;
+        // one-shot readiness: connected, tables loaded, and the initial workspace
+        // config (when the config carries one) applied and rendered — the stable
+        // signal a branded startup overlay can key off, unlike
+        // perspective-config-update, which describes config changes and never
+        // fires when initialization fails
+        await this.#notifyReady();
+      } catch (error) {
+        // surface (don't swallow) apply failures; the queue itself stays alive,
+        // and hosts can swap a loader for an error state
+        console.error("perspective-panel: config apply failed", error);
+        this.dispatchEvent(
+          new CustomEvent("perspective-error", {
+            detail: error,
+            bubbles: true,
+            composed: true,
+          }),
+        );
+        throw error;
+      }
+    });
   }
 
   async #notifyReady(): Promise<void> {
@@ -1201,7 +1137,6 @@ class PerspectivePanel extends HTMLElement {
       this.#readyFired ||
       !this.isConnected ||
       !this.#loaded ||
-      !this.#viewer ||
       (this.#config.workspace && this.#lastWorkspace === null)
     )
       return;
@@ -1213,42 +1148,46 @@ class PerspectivePanel extends HTMLElement {
     );
   }
 
-  /** The whole-element workspace config (layout tree + per-panel viewer configs). */
-  async saveWorkspace(): Promise<unknown> {
-    await this.#queue.catch(() => {});
-    const viewer = this.#viewer;
-    if (!viewer) return undefined;
-    const workspace = (await viewer.saveWorkspace()) as Workspace;
-    // Perspective can omit the client before it sees both hosts for a mirrored table.
-    // Read the actual binding because a panel can explicitly select the server copy.
-    if (this.#mirrors.length) {
-      for (const [id, panel] of Object.entries(workspace.panels ?? {})) {
-        if (panel.client === undefined && this.#isMirrored(panel.table)) {
-          const client = await viewer.getClient({ panel: id, wait: false });
-          panel.client = client.get_name();
+  /** The viewer's `saveWorkspace`, queued. A panel just added is in the layout only once the viewer
+   * has flushed, and every mirrored panel's client is named. */
+  saveWorkspace(
+    ...args: Parameters<HTMLPerspectiveViewerElement["saveWorkspace"]>
+  ): Promise<Workspace> {
+    return this.#enqueue(async () => {
+      const viewer = this.#viewer;
+      await viewer.flush();
+      const workspace = (await viewer.saveWorkspace(...args)) as Workspace;
+      // Perspective can omit the client before it sees both hosts for a mirrored table.
+      // Read the actual binding because a panel can explicitly select the server copy.
+      if (this.#mirrors.length) {
+        for (const [id, panel] of Object.entries(workspace.panels ?? {})) {
+          if (panel.client === undefined && this.#isMirrored(panel.table)) {
+            const client = await viewer.getClient({ panel: id, wait: false });
+            panel.client = client.get_name();
+          }
         }
       }
-    }
-    this.#rememberPanelConfigs(workspace);
-    const open = new Set(
-      Object.values(workspace.panels ?? {})
-        .filter((panel) => this.#isConfigured(panel, panel.table))
-        .map((panel) => panel.table),
-    );
-    const closed = Object.fromEntries(
-      [...this.#retainedPanelConfigsByTable].filter(
-        ([name]) => this.#hasTable(name) && !open.has(name),
-      ),
-    );
-    if (Object.keys(closed).length)
-      workspace.retained_panel_configs_by_table = structuredClone(closed);
-    return workspace;
+      this.#rememberPanelConfigs(workspace);
+      const open = new Set(
+        Object.values(workspace.panels ?? {})
+          .filter((panel) => this.#isConfigured(panel, panel.table))
+          .map((panel) => panel.table),
+      );
+      const closed = Object.fromEntries(
+        [...this.#retainedPanelConfigsByTable].filter(
+          ([name]) => this.#hasTable(name) && !open.has(name),
+        ),
+      );
+      if (Object.keys(closed).length)
+        workspace.retained_panel_configs_by_table = structuredClone(closed);
+      return workspace;
+    });
   }
 
   /** Compatibility workspace save using the historical closed_channels metadata key. */
   async save(): Promise<unknown> {
-    const workspace = (await this.saveWorkspace()) as Workspace | undefined;
-    if (workspace?.retained_panel_configs_by_table) {
+    const workspace = await this.saveWorkspace();
+    if (workspace.retained_panel_configs_by_table) {
       workspace.closed_channels = workspace.retained_panel_configs_by_table;
       delete workspace.retained_panel_configs_by_table;
     }
