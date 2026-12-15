@@ -53,7 +53,7 @@ def test_enums_serialize_as_strings():
     assert '"center"' in json.dumps(node)
 
 
-@pytest.mark.parametrize("name,value,instead", [("theme", "dark", "color-scheme")])
+@pytest.mark.parametrize("name,value,instead", [("theme", "dark", "color-scheme"), ("settings", False, "config.workspace.active")])
 def test_removed_props_fail_naming_their_replacement(name, value, instead):
     for panel in (PerspectivePanel(**{name: value}), PerspectivePanel().bind(name, "state"), PerspectivePanel().compute(name, field("state"))):
         with pytest.raises(ValueError, match=f"{name} was removed; .*{instead}"):

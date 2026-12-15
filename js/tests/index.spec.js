@@ -145,19 +145,12 @@ test("runs the Python workspace and submits trades", async ({ page }) => {
   );
 });
 
-test("re-dispatches viewer events and drives element options from props", async ({
-  page,
-}) => {
+test("re-dispatches viewer events from the panel", async ({ page }) => {
   await page.goto("http://127.0.0.1:8015");
   await expect(page.locator("perspective-panel")).toBeVisible();
   const r = await page.evaluate(async () => {
+    await customElements.whenDefined("perspective-panel");
     const panel = document.querySelector("perspective-panel");
-    // the settings prop drives toggleConfig(force) through the queue; the saved workspace
-    // token reflects it (`active` present iff the sidebar is open) and is workspace-shaped
-    panel.settings = false;
-    const closed = await panel.save(); // save() awaits the queue, then saveWorkspace()
-    panel.settings = true;
-    const opened = await panel.save();
     // perspective's own events don't bubble; they arrive only via the panel's re-dispatch
     const seen = [];
     document.addEventListener("perspective-toggle-settings", (event) =>
@@ -172,19 +165,11 @@ test("re-dispatches viewer events and drives element options from props", async 
         20000,
       );
     });
-    panel.viewer.toggleConfig(); // the no-arg toggle emits the event (the force form does not in 5.2)
+    panel.viewer.toggleConfig();
     await fired;
-    return {
-      seen: seen.length,
-      panels: "panels" in closed,
-      closedActive: "active" in closed,
-      openedActive: "active" in opened,
-    };
+    return seen;
   });
-  expect(r.seen).toBeGreaterThan(0);
-  expect(r.panels).toBe(true);
-  expect(r.closedActive).toBe(false);
-  expect(r.openedActive).toBe(true);
+  expect(r).toEqual([true]);
 });
 
 test("mirrors client-server tables into the server's worker with the configured index", async ({
@@ -194,6 +179,7 @@ test("mirrors client-server tables into the server's worker with the configured 
   await page.goto("http://127.0.0.1:8015");
   await expect(page.locator("perspective-panel")).toBeVisible();
   const r = await page.evaluate(async () => {
+    await customElements.whenDefined("perspective-panel");
     const layout = (name) => ({
       layout: { type: "tab-layout", tabs: [name] },
       panels: {
@@ -286,9 +272,7 @@ test("the inner viewer fills the panel", async ({ page }) => {
 test("a closed-sidebar layout restore leaves the settings attribute unset", async ({
   page,
 }) => {
-  // Perspective 5.2's forced no-op settings toggle (restoreWorkspace with no
-  // `active`) flips the persisted flag + host `settings` attribute, making the
-  // datagrid render per-column Edit buttons and eat the first settings click
+  // the attribute makes the datagrid render per-column Edit buttons and eat the first settings click
   await page.goto("http://127.0.0.1:8015");
   const panel = page.locator("perspective-panel");
   await expect(panel).toBeVisible();
@@ -312,6 +296,7 @@ test("restores chart plugins alongside the datagrid", async ({ page }) => {
   await page.goto("http://127.0.0.1:8015");
   await expect(page.locator("perspective-panel")).toBeVisible();
   const r = await page.evaluate(async () => {
+    await customElements.whenDefined("perspective-panel");
     const requested = ["Datagrid", "X Bar", "Treemap"];
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:900px;height:300px";
@@ -365,6 +350,7 @@ test("fires perspective-ready once and perspective-error on failure", async ({
   await page.goto("http://127.0.0.1:8015");
   await expect(page.locator("perspective-panel")).toBeVisible();
   const r = await page.evaluate(async () => {
+    await customElements.whenDefined("perspective-panel");
     const seen = { ready: 0, error: 0 };
     const layout = (tabs) => ({
       layout: { type: "tab-layout", tabs: Object.keys(tabs) },
@@ -555,6 +541,7 @@ test("a second server on the page needs its own ws_name", async ({ page }) => {
   await page.goto("http://127.0.0.1:8015");
   await expect(page.locator("perspective-panel")).toBeVisible();
   const r = await page.evaluate(async () => {
+    await customElements.whenDefined("perspective-panel");
     // the page's own panel is on `/perspective`, as the client `server`
     const second = "ws://127.0.0.1:8015/perspective?second";
     const mount = (config) => {
@@ -703,4 +690,49 @@ test("a stored layout with unknown keys is rejected by the config setter", async
   expect(result.rejected).toContain("Unknown config keys");
   expect(result.errors).toEqual([]);
   expect(result.config).toEqual({ local: true });
+});
+
+test("config.workspace.active is the open sidebar, and a workspace without it closes the sidebar", async ({
+  page,
+}) => {
+  await page.goto("/dist/index.html");
+  const result = await page.evaluate(async () => {
+    const worker = await globalThis.__spadayPerspective.worker();
+    await worker.table([{ id: 1 }], { name: "sidebar" });
+    const workspace = {
+      layout: { type: "tab-layout", tabs: ["a", "b"] },
+      panels: { a: { table: "sidebar" }, b: { table: "sidebar" } },
+    };
+    const panel = document.createElement("perspective-panel");
+    panel.style.cssText = "display:block;width:900px;height:300px";
+    const states = [];
+    const apply = async (workspace) => {
+      panel.config = { local: true, workspace };
+      const saved = await panel.saveWorkspace();
+      states.push([saved.active, panel.viewer.hasAttribute("settings")]);
+    };
+    document.body.append(panel);
+    await apply(workspace);
+    await apply({ ...workspace, active: "b" });
+    await apply(workspace);
+    // opened by the user, so only the viewer knows
+    await panel.viewer.toggleConfig(true);
+    await apply({ ...workspace, masters: [] });
+    let error;
+    try {
+      panel.settings = true;
+    } catch (thrown) {
+      error = thrown.message;
+    }
+    return { states, error };
+  });
+  expect(result.states).toEqual([
+    [undefined, false],
+    ["b", true],
+    [undefined, false],
+    [undefined, false],
+  ]);
+  expect(result.error).toContain(
+    "settings was removed; name the panel whose sidebar is open in config.workspace.active",
+  );
 });

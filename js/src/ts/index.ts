@@ -297,7 +297,6 @@ const PROPERTIES = [
   "autosize",
   "autopause",
   "throttle",
-  "settings",
   "copyMethod",
 ];
 
@@ -305,6 +304,8 @@ const PROPERTIES = [
 const REMOVED: Record<string, string> = {
   theme:
     "light and dark follow the page's CSS `color-scheme`; name a theme in config.workspace.theme",
+  settings:
+    "name the panel whose sidebar is open in config.workspace.active, or call toggleConfig()",
 };
 
 // Perspective's "Pro" theme is both light and dark, and takes the operating system's setting on a
@@ -404,7 +405,6 @@ class PerspectivePanel extends HTMLElement {
   #autosize: boolean | null = null;
   #autopause: boolean | null = null;
   #throttle: number | null = null;
-  #settings: boolean | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #retainedPanelConfigsByTable = new Map<string, PanelConfig>();
   #clipboard: ReturnType<typeof installClipboard> | null = null;
@@ -708,25 +708,6 @@ class PerspectivePanel extends HTMLElement {
     return this.#copyMethod;
   }
 
-  set settings(open: boolean) {
-    this.#settings = !!open;
-    this.#enqueue(() => {
-      // skip no-op forced toggles: in Perspective 5.2 they still flip the
-      // persisted settings flag + host attribute (see the restoreWorkspace
-      // heal in #apply), desyncing the flag from the sidebar
-      if (
-        !this.#viewer ||
-        this.#viewer.hasAttribute("settings") === this.#settings
-      ) {
-        return;
-      }
-      return this.#viewer.toggleConfig(this.#settings!);
-    });
-  }
-  get settings(): boolean | null {
-    return this.#settings;
-  }
-
   #enqueue<T>(step: () => T | Promise<T>): Promise<T> {
     const queued = this.#queue
       .catch(() => {})
@@ -816,6 +797,8 @@ class PerspectivePanel extends HTMLElement {
   ): Promise<void> {
     if (!this.#viewer) return;
     const prepared = structuredClone(workspace);
+    // a saved workspace omits `active` when its sidebar is closed, where an update would keep it open
+    prepared.active ??= null;
     for (const [name, cached] of Object.entries(
       prepared.retained_panel_configs_by_table ??
         prepared.closed_channels ??
@@ -894,13 +877,6 @@ class PerspectivePanel extends HTMLElement {
       wait_for_table: !!config.wait_for_table,
     });
     await this.#viewer.flush();
-    if (
-      this.#settings !== true &&
-      !prepared.active &&
-      this.#viewer.hasAttribute("settings")
-    ) {
-      await this.#viewer.toggleConfig();
-    }
   }
 
   /** Open or select a table panel using its retained configuration or defaults. */

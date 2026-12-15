@@ -6,6 +6,7 @@ from .config import validate_config
 # props of earlier releases, which a component would otherwise accept and the browser ignore
 _REMOVED = {
     "theme": "light and dark follow the page's CSS color-scheme; name a theme in config.workspace.theme",
+    "settings": "name the panel whose sidebar is open in config.workspace.active, or invoke toggleConfig",
 }
 
 

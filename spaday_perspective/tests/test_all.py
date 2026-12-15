@@ -148,8 +148,7 @@ def test_perspective_python_pin_matches_the_bundled_js_client():
 
 
 def test_panel_serializes_viewer_options_and_declares_events():
-    node = PerspectivePanel(settings=True, autosize=False, throttle=500, themes=["Pro", "Pro Dark"]).to_node()
-    assert node["props"]["settings"] == {"Bool": True}
+    node = PerspectivePanel(autosize=False, throttle=500, themes=["Pro", "Pro Dark"]).to_node()
     assert node["props"]["autosize"] == {"Bool": False}
     assert node["props"]["throttle"] == {"Int": 500}
     assert node["props"]["themes"]["List"] == [{"Str": "Pro"}, {"Str": "Pro Dark"}]

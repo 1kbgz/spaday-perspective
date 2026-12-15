@@ -47,7 +47,6 @@ class PerspectivePanel(Component):
                 default=None,
                 description="Render throttle in milliseconds; unset restores adaptive throttling.",
             ),
-            PropertySchema(name="settings", kind="boolean", choices=(), default=None, description="Whether the settings sidebar is open."),
             PropertySchema(
                 name="copyMethod",
                 kind="string",
@@ -85,7 +84,6 @@ class PerspectivePanel(Component):
         autosize: bool | None = None,
         autopause: bool | None = None,
         throttle: float | None = None,
-        settings: bool | None = None,
         copyMethod: str | None = None,
         **props: Any,
     ) -> None:
@@ -98,7 +96,6 @@ class PerspectivePanel(Component):
                 "autosize": autosize,
                 "autopause": autopause,
                 "throttle": throttle,
-                "settings": settings,
                 "copyMethod": copyMethod,
             },
             **props,
