@@ -1,23 +1,6 @@
 // Validation of the wrapper's own settings. Perspective's — panel configs, layouts, plugin settings,
 // themes — are checked by Perspective: `migrate` ahead of time (schema), the viewer when applied.
 type Dict = Record<string, unknown>;
-export function sameConfig(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as Dict;
-  const right = b as Dict;
-  const keys = Object.keys(left);
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every(
-      (key) =>
-        Object.prototype.hasOwnProperty.call(right, key) &&
-        sameConfig(left[key], right[key]),
-    )
-  );
-}
-
 function object(value: unknown, path: string): asserts value is Dict {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(`${path}: expected object`);

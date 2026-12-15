@@ -9,7 +9,7 @@ import type {
 import PERSPECTIVE_THEMES from "@perspective-dev/viewer/dist/css/themes.css";
 import { DEFAULT_COPY_METHOD, installClipboard } from "./clipboard.js";
 import { ICON_STYLES } from "./icons.js";
-import { sameConfig, validateConfig } from "./config.js";
+import { validateConfig } from "./config.js";
 import {
   migrateConfig,
   validatorReady,
@@ -668,53 +668,6 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
     const prepared = this.#bindWorkspace(structuredClone(workspace), config);
     // a saved workspace omits `active` when its sidebar is closed, where an update would keep it open
     prepared.active ??= null;
-    // Supplying `panels` replaces every plugin in Perspective 5.6, including
-    // hidden tabs. Compare LIVE state so restoring a saved workspace resets user edits.
-    // Only complete saved configs on the same tables/plugins can be applied as
-    // updates. Plugin/style buckets merge on restore, so changes there must
-    // retain replacement semantics too.
-    const panels = prepared.panels;
-    if (panels && Object.keys(panels).length) {
-      const live = await this.#viewer.saveWorkspace().catch(() => null);
-      if (
-        live?.panels &&
-        sameConfig(
-          Object.keys(panels).sort(),
-          Object.keys(live.panels).sort(),
-        ) &&
-        sameConfig(prepared.derived_tables, live.derived_tables) &&
-        Object.entries(panels).every(([id, panel]) => {
-          const current = live.panels[id]!;
-          return (
-            sameConfig(
-              Object.keys(panel!).sort(),
-              Object.keys(current).sort(),
-            ) &&
-            (
-              [
-                "table",
-                "client",
-                "plugin",
-                "version",
-                "plugin_config",
-                "columns_config",
-              ] as const
-            ).every((key) =>
-              sameConfig(
-                panel![key],
-                (current as unknown as Record<string, unknown>)[key],
-              ),
-            )
-          );
-        })
-      ) {
-        for (const [id, panel] of Object.entries(panels)) {
-          if (!sameConfig(panel, live.panels[id]))
-            await this.#viewer.restore(panel!, { panel: id });
-        }
-        delete prepared.panels;
-      }
-    }
     await this.#viewer.restoreWorkspace(prepared, {
       wait_for_table: !!config.wait_for_table,
     });
