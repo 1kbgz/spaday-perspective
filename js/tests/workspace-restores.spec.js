@@ -15,7 +15,7 @@ async function mount(page, count = 48) {
     const names = Array.from({ length: count }, (_, i) => `panel-${i}`);
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: names, selected: 0 },
         panels: Object.fromEntries(
           names.map((id) => [
@@ -26,7 +26,7 @@ async function mount(page, count = 48) {
       },
     };
     document.body.append(panel);
-    await panel.save();
+    await panel.saveWorkspace();
   }, count);
 }
 
@@ -36,7 +36,7 @@ test("layout-only workspaces retain inactive plugins and skip superseded queued 
   await mount(page);
   const result = await page.evaluate(async () => {
     const panel = document.querySelector("#workspaces");
-    const base = await panel.save();
+    const base = await panel.saveWorkspace();
     const plugins = Array.from(
       panel.viewer.querySelectorAll("perspective-viewer-datagrid"),
     );
@@ -61,9 +61,9 @@ test("layout-only workspaces retain inactive plugins and skip superseded queued 
     for (const selected of [1, 2, 3])
       panel.config = {
         local: true,
-        layout: { ...base, layout: { ...base.layout, selected } },
+        workspace: { ...base, layout: { ...base.layout, selected } },
       };
-    const final = await panel.save();
+    const final = await panel.saveWorkspace();
     const elapsed = performance.now() - start;
     await new Promise((resolve) => setTimeout(resolve, 0));
     observer.disconnect();
@@ -94,7 +94,7 @@ test("an in-flight workspace finishes but queued intermediate workspaces are ski
   await mount(page, 3);
   await page.evaluate(async () => {
     const panel = document.querySelector("#workspaces");
-    const base = await panel.save();
+    const base = await panel.saveWorkspace();
     window.workspaceCalls = [];
     const restore = panel.viewer.restoreWorkspace.bind(panel.viewer);
     Object.defineProperty(panel.viewer, "restoreWorkspace", {
@@ -110,7 +110,7 @@ test("an in-flight workspace finishes but queued intermediate workspaces are ski
     window.workspaceBase = base;
     panel.config = {
       local: true,
-      layout: { ...base, layout: { ...base.layout, selected: 1 } },
+      workspace: { ...base, layout: { ...base.layout, selected: 1 } },
     };
   });
   await expect
@@ -121,13 +121,13 @@ test("an in-flight workspace finishes but queued intermediate workspaces are ski
     for (const selected of [0, 2])
       panel.config = {
         local: true,
-        layout: {
+        workspace: {
           ...window.workspaceBase,
           layout: { ...window.workspaceBase.layout, selected },
         },
       };
     window.releaseWorkspace();
-    return { saved: await panel.save(), calls: window.workspaceCalls };
+    return { saved: await panel.saveWorkspace(), calls: window.workspaceCalls };
   });
   expect(result.calls).toEqual([1, 2]);
   expect(result.saved.layout.selected).toBe(2);
@@ -139,21 +139,24 @@ test("restoring a saved workspace resets live edits instead of reusing stale cac
   await mount(page, 3);
   const result = await page.evaluate(async () => {
     const panel = document.querySelector("#workspaces");
-    const original = await panel.save();
-    await panel.restorePanel("panel-1", {
-      filter: [["id", "==", 7]],
-      sort: [["value", "desc"]],
-      group_by: ["value"],
-      expressions: { doubled: '"id" * 2' },
-      columns: ["id", "doubled"],
-      aggregates: { id: "avg" },
-    });
+    const original = await panel.saveWorkspace();
+    await panel.restore(
+      {
+        filter: [["id", "==", 7]],
+        sort: [["value", "desc"]],
+        group_by: ["value"],
+        expressions: { doubled: '"id" * 2' },
+        columns: ["id", "doubled"],
+        aggregates: { id: "avg" },
+      },
+      { panel: "panel-1" },
+    );
     const plugins = [
       ...panel.viewer.querySelectorAll("perspective-viewer-datagrid"),
     ];
-    panel.config = { local: true, layout: original };
+    panel.config = { local: true, workspace: original };
     return {
-      saved: await panel.save(),
+      saved: await panel.saveWorkspace(),
       original,
       retained: plugins.filter((plugin) => plugin.isConnected).length,
     };
@@ -190,7 +193,7 @@ test("changed saved workspaces reuse a large workspace and match full restoratio
     const names = Array.from({ length: 48 }, (_, i) => `panel-${i}`);
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         layout: {
           type: "split-layout",
           orientation: "horizontal",
@@ -218,7 +221,7 @@ test("changed saved workspaces reuse a large workspace and match full restoratio
       },
     };
     document.body.append(panel);
-    const original = await panel.save();
+    const original = await panel.saveWorkspace();
     const initialMs = performance.now() - start;
     const target = structuredClone(original);
     for (const id of ["panel-0", "panel-1", "panel-12", "panel-25"])
@@ -238,7 +241,7 @@ test("changed saved workspaces reuse a large workspace and match full restoratio
     await panel.viewer.restoreWorkspace(target);
     await panel.viewer.flush();
     const fullMs = performance.now() - fullStart;
-    const expected = await panel.save();
+    const expected = await panel.saveWorkspace();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const fullLongTasks = longTasks.splice(0);
     observer.disconnect();
@@ -258,8 +261,8 @@ test("changed saved workspaces reuse a large workspace and match full restoratio
     if (PerformanceObserver.supportedEntryTypes.includes("longtask"))
       observer.observe({ type: "longtask" });
     const incrementalStart = performance.now();
-    panel.config = { local: true, layout: target };
-    const actual = await panel.save();
+    panel.config = { local: true, workspace: target };
+    const actual = await panel.saveWorkspace();
     const incrementalMs = performance.now() - incrementalStart;
     await new Promise((resolve) => setTimeout(resolve, 0));
     observer.disconnect();
@@ -296,25 +299,28 @@ for (const change of ["partial", "removed", "style"])
     await mount(page, 3);
     const result = await page.evaluate(async (change) => {
       const panel = document.querySelector("#workspaces");
-      const saved = await panel.save();
+      const saved = await panel.saveWorkspace();
       const plugins = [
         ...panel.viewer.querySelectorAll("perspective-viewer-datagrid"),
       ];
-      await panel.restorePanel("panel-1", {
-        filter: [["id", "==", 7]],
-        ...(change === "style" && {
-          plugin_config: { edit_mode: "SELECT_ROW" },
-        }),
-      });
+      await panel.restore(
+        {
+          filter: [["id", "==", 7]],
+          ...(change === "style" && {
+            plugin_config: { edit_mode: "SELECT_ROW" },
+          }),
+        },
+        { panel: "panel-1" },
+      );
       if (change === "partial")
         saved.panels["panel-1"] = { table: "rows", plugin: "Datagrid" };
       if (change === "removed") {
         delete saved.panels["panel-2"];
         saved.layout.tabs.pop();
       }
-      panel.config = { local: true, layout: saved };
+      panel.config = { local: true, workspace: saved };
       return {
-        saved: await panel.save(),
+        saved: await panel.saveWorkspace(),
         retained: plugins.filter((plugin) => plugin.isConnected).length,
       };
     }, change);

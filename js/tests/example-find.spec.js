@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Python Find applies typed filters, preserves other filters, and cancels without changes", async ({
+test("Python Find replaces the filter with a typed one, and cancels without changes", async ({
   page,
 }) => {
   await page.goto("http://127.0.0.1:8015");
@@ -26,12 +26,7 @@ test("Python Find applies typed filters, preserves other filters, and cancels wi
     await dialog.getByLabel("Equals", { exact: true }).fill(value);
     await dialog.getByRole("button", { name: "Apply filter" }).click();
     await expect(dialog).not.toBeVisible();
-    await expect.poll(filters).toEqual(
-      expect.arrayContaining([
-        [column, "==", term],
-        ["side", "==", "Buy"],
-      ]),
-    );
+    await expect.poll(filters).toEqual([[column, "==", term]]);
   }
   const before = await filters();
   await page.getByRole("button", { name: "Find", exact: true }).click();

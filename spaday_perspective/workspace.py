@@ -26,22 +26,29 @@ def _unstamped(layout: dict) -> bool:
     return "version" not in layout and not ("viewers" in layout and "panels" not in layout)
 
 
-# the wrapper's own workspace keys, which ``migrate`` does not know and so would drop
-_METADATA = ("retained_panel_configs_by_table", "closed_channels")
+# Releases before 0.13 remembered closed panels in the workspaces they saved. Perspective does not
+# know these keys, and nothing reads them any more.
+_CLOSED_PANELS = ("retained_panel_configs_by_table", "closed_channels")
 
 
 def migrate_workspace(layout: dict) -> tuple[dict, list[dict]]:
     """Upgrade a workspace mapping to the installed Perspective's schema."""
+    value = deepcopy({key: value for key, value in layout.items() if key not in _CLOSED_PANELS})
+    forgotten = [
+        {
+            "kind": "Approximated",
+            "pointer": f"/{key}",
+            "reason": "closed panels are no longer remembered",
+            "step": "spaday-perspective 0.13",
+        }
+        for key in _CLOSED_PANELS
+        if key in layout
+    ]
     if perspective is None:
-        return deepcopy(layout), []
-    rest = {key: value for key, value in layout.items() if key not in _METADATA}
+        return value, forgotten
     written_by = perspective.__version__ if _unstamped(layout) else None
-    result = perspective.migrate("workspace", rest, written_by)
-    value = result["value"]
-    for key in _METADATA:
-        if key in layout:
-            value[key] = deepcopy(layout[key])
-    return value, result["notices"]
+    result = perspective.migrate("workspace", value, written_by)
+    return result["value"], [*forgotten, *result["notices"]]
 
 
 @overload

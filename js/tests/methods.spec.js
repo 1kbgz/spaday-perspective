@@ -59,6 +59,7 @@ test("every forwarded method reaches the viewer with its own arguments", async (
     restore: [{ columns: ["price"] }, { panel: "a" }],
     restoreWorkspace: [{ theme: "Pro Dark" }, { wait_for_table: true }],
     restyleElement: [],
+    save: [{ panel: "a" }],
     saveWorkspace: [{ full_palette: true }],
     setActivePanel: ["a"],
     toggleConfig: [true],

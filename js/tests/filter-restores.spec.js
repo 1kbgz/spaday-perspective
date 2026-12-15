@@ -53,7 +53,7 @@ for (const [architecture, queued] of [
             architecture: architecture === "local" ? "server" : architecture,
           },
         ],
-        layout: {
+        workspace: {
           layout: { type: "tab-layout", tabs: ["rows"] },
           panels: { rows: { table: name, columns: ["id", "value"] } },
         },
@@ -63,7 +63,7 @@ for (const [architecture, queued] of [
         window.filterErrors.push(String(event.detail)),
       );
       document.body.append(panel);
-      await panel.save();
+      await panel.saveWorkspace();
       window.filterTest = { panel, source };
     }, architecture);
     await expect(
@@ -73,7 +73,7 @@ for (const [architecture, queued] of [
       const { panel, source } = window.filterTest;
       const restore = (config) =>
         queued
-          ? panel.restorePanel("rows", config)
+          ? panel.restore(config, { panel: "rows" })
           : panel.viewer.restore(config, { panel: "rows" });
       for (let i = 0; i < 30; i++) {
         await Promise.all([
@@ -107,9 +107,9 @@ for (const [architecture, queued] of [
       panel.config = {
         ...panel.config,
         tables: [],
-        layout: { panels: {}, layout: { type: "tab-layout", tabs: [] } },
+        workspace: { panels: {}, layout: { type: "tab-layout", tabs: [] } },
       };
-      await panel.save();
+      await panel.saveWorkspace();
       panel.remove();
       await source.delete({ lazy: true });
     });

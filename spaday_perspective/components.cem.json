@@ -302,6 +302,15 @@
             {
               "kind": "method",
               "privacy": "public",
+              "name": "save",
+              "description": "Save a single panel's user-configurable state as a [`ViewerConfig`], one\nwhich can be restored via [`Self::restore`] — the active panel, or a\nspecific panel via the optional `{panel}` selector.\n\nThis saves a SINGLE panel; to snapshot the ENTIRE element (every panel +\nlayout + cross-filters) use [`Self::saveWorkspace`].\n\n# Arguments\n\n- `options` - An optional `{panel?: string}`; the panel to save, or the\n  active panel when omitted.\n\n# JavaScript Examples\n\nGet the current `group_by` setting:\n\n```javascript\nconst {group_by} = await viewer.save();\n```\n\nReset workflow attached to an external button `myResetButton`:\n\n```javascript\nconst token = await viewer.save();\nmyResetButton.addEventListener(\"click\", async () => {\n    await viewer.restore(token);\n});\n```",
+              "parameters": [{ "name": "options", "optional": true, "type": { "text": "PanelOptions | null" } }],
+              "return": { "type": { "text": "Promise<ViewerConfig>" } },
+              "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
+            },
+            {
+              "kind": "method",
+              "privacy": "public",
               "name": "saveWorkspace",
               "description": "Save the ENTIRE element to a [`WorkspaceConfig`]\n(`{version, active?, layout, panels, palette?, ...}`) — the\nmulti-panel counterpart of [`Self::save`]. Unlike [`Self::save`]\n(which emits a single `ViewerConfig` for one panel), this ALWAYS\nemits the workspace format, restorable via\n[`Self::restoreWorkspace`].\n\n# JavaScript Examples\n\n```javascript\nconst token = await viewer.saveWorkspace();\nawait viewer.restoreWorkspace(token);\n```",
               "parameters": [{ "name": "options", "optional": true, "type": { "text": "SaveWorkspaceOptions | null" } }],
@@ -374,81 +383,6 @@
               ],
               "return": { "type": { "text": "Promise<void>" } },
               "inheritedFrom": { "name": "PerspectiveViewerElement", "package": "@perspective-dev/viewer" }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "save",
-              "description": "Compatibility workspace save using legacy closed_channels metadata.",
-              "return": { "type": { "text": "Promise<unknown>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "openTablePanel",
-              "description": "Open or select a panel for a configured table using its retained panel configuration or defaults.",
-              "parameters": [{ "name": "name", "type": { "text": "string" } }],
-              "return": { "type": { "text": "Promise<void>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "openChannel",
-              "description": "Compatibility alias for openTablePanel().",
-              "parameters": [{ "name": "name", "type": { "text": "string" } }],
-              "return": { "type": { "text": "Promise<void>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "showTable",
-              "description": "Select an existing detail panel for a table or open one from its configured defaults, replacing filter clauses only on supplied columns. Preserves other panels and split proportions. Resolves to the selected panel ID through the lifecycle queue.",
-              "parameters": [
-                { "name": "name", "type": { "text": "string" } },
-                { "name": "options", "type": { "text": "ShowTableOptions" }, "optional": true }
-              ],
-              "return": { "type": { "text": "Promise<string>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "closeTablePanels",
-              "description": "Close every panel for a table, including master panels, retaining one last panel configuration per table.",
-              "parameters": [{ "name": "name", "type": { "text": "string" } }],
-              "return": { "type": { "text": "Promise<void>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "closeChannel",
-              "description": "Compatibility alias for closeTablePanels().",
-              "parameters": [{ "name": "name", "type": { "text": "string" } }],
-              "return": { "type": { "text": "Promise<void>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "restorePanel",
-              "description": "Apply a partial viewer configuration to one existing panel through the lifecycle queue. Rejects unknown panel IDs and invalid configurations.",
-              "parameters": [
-                { "name": "id", "type": { "text": "string" } },
-                { "name": "config", "type": { "text": "Partial<PanelConfig>" } }
-              ],
-              "return": { "type": { "text": "Promise<void>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "savePortableWorkspace",
-              "description": "Compatibility alias for saveWorkspace().",
-              "return": { "type": { "text": "Promise<unknown>" } }
-            },
-            {
-              "kind": "method",
-              "privacy": "public",
-              "name": "saveClean",
-              "description": "Compatibility alias for save(), writing legacy closed_channels metadata.",
-              "return": { "type": { "text": "Promise<unknown>" } }
             }
           ]
         }

@@ -41,7 +41,7 @@ async function mount(page, tabs = false) {
     panel.style.cssText = "width:100%;height:300px;min-width:0";
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         panels: { main: { table: "rows", columns: ["id", "value"] } },
         layout: { type: "tab-layout", tabs: ["main"] },
       },
@@ -125,7 +125,7 @@ test("narrow workspace frames stay bounded and resize by dragging", async ({
     panel.style.width = "480px";
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         panels: {
           left: {
             table: "rows",
@@ -147,7 +147,7 @@ test("narrow workspace frames stay bounded and resize by dragging", async ({
         },
       },
     };
-    await panel.save();
+    await panel.saveWorkspace();
   });
   const frames = page.locator("#embedded regular-layout-frame");
   await expect(frames).toHaveCount(2);

@@ -37,7 +37,7 @@ async function mount(page, { early = true, panel = {} } = {}) {
       if (early) await set();
       panel.config = {
         local: true,
-        layout: {
+        workspace: {
           panels: {
             main: {
               table: "rows",
@@ -53,7 +53,7 @@ async function mount(page, { early = true, panel = {} } = {}) {
         window.commands.push(event.detail),
       );
       document.body.append(panel);
-      await panel.save();
+      await panel.saveWorkspace();
       if (!early) await set();
     },
     { early, panel },
@@ -118,7 +118,10 @@ test("command_column applies once the grid has drawn with the scope", async ({
   await page.evaluate(() =>
     document
       .querySelector("#commands")
-      .restorePanel("main", { plugin_config: { command_column: "right" } }),
+      .restore(
+        { plugin_config: { command_column: "right" } },
+        { panel: "main" },
+      ),
   );
   // the grid lives in the datagrid's shadow root, so walk from a button rather than the document
   await expect
@@ -131,7 +134,7 @@ test("command_column applies once the grid has drawn with the scope", async ({
   expect(
     await page.evaluate(
       async () =>
-        (await document.querySelector("#commands").save()).panels.main
+        (await document.querySelector("#commands").saveWorkspace()).panels.main
           .plugin_config.command_column,
     ),
   ).toBe("right");
@@ -156,7 +159,7 @@ test("a new schema replaces the old, reconnecting keeps it, and null removes it"
     const panel = document.querySelector("#commands");
     panel.remove();
     document.body.append(panel);
-    await panel.save();
+    await panel.saveWorkspace();
   });
   await expect(button(page, "Later")).toHaveCount(2);
   await page.evaluate(() =>

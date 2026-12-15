@@ -12,7 +12,7 @@ async function mount(page) {
     panel.style.cssText = "display:block;width:700px;height:300px";
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: ["main"] },
         panels: { main: { table: "agent", plugin: "Datagrid" } },
       },
@@ -22,7 +22,7 @@ async function mount(page) {
       window.tools.push(JSON.parse(event.detail).name),
     );
     document.body.append(panel);
-    await panel.save();
+    await panel.saveWorkspace();
     // each step is one model reply: a tool call or the final text
     window.engine = (script) => ({
       chat: {

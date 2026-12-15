@@ -1,8 +1,7 @@
 """Validation of the wrapper's own configuration, and string enums for Perspective settings.
 
-Everything Perspective owns is left to Perspective: a panel's viewer configuration is checked by
-the viewer's ``restore`` and a table's ``index``/``limit`` by the engine. A Datagrid ``plugin_config``
-is checked in the browser against the plugin's own settings schema when it is applied.
+Everything Perspective owns is left to Perspective: ``workspace`` is checked by its ``migrate``, and a
+table's ``index``/``limit`` and a panel's ``plugin_config`` in the browser when they are applied.
 """
 
 import json
@@ -39,6 +38,17 @@ class Alignment(StrEnum):
     BOTTOM_RIGHT = "bottom-right"
 
 
+# Keys of earlier releases. Any other unknown key is ignored, so without this an old configuration
+# would load an empty viewer and say nothing.
+_REMOVED = {
+    "layout": "use config.workspace",
+    "panel_defaults": "configure each panel in config.workspace.panels",
+    "channels": "configure each panel in config.workspace.panels",
+    "restore_selected_tabs_only": "config.workspace names the panels to open",
+    "single_tab": "config.workspace names the panels to open",
+}
+
+
 def _check(value, kind, path):
     valid = {
         "object": lambda: isinstance(value, dict),
@@ -50,24 +60,6 @@ def _check(value, kind, path):
         raise ValueError(f"{path}: expected {kind}")
 
 
-def _panels(value, path):
-    """A mapping of panel configurations keyed by table name, each checked as the panel it opens as."""
-    _check(value, "object", path)
-    for name, panel in value.items():
-        _check(panel, "object", f"{path}.{name}")
-        if perspective is None:
-            continue
-        try:
-            perspective.validate("panel", {**panel, "table": name})
-        except perspective.PerspectiveError as error:
-            raise ValueError(f"{path}.{name}: {error}") from error
-
-
-def _aliases(value, canonical, legacy, path):
-    if canonical in value and legacy in value and value[canonical] != value[legacy]:
-        raise ValueError(f"{path}.{canonical}: conflicts with {path}.{legacy}")
-
-
 def _workspace(value, path):
     if isinstance(value, str):
         try:
@@ -75,10 +67,6 @@ def _workspace(value, path):
         except ValueError as error:
             raise ValueError(f"{path}: invalid JSON") from error
     _check(value, "object", path)
-    for section in ("retained_panel_configs_by_table", "closed_channels"):
-        if value.get(section) is not None:
-            _panels(value[section], f"{path}.{section}")
-    _aliases(value, "retained_panel_configs_by_table", "closed_channels", path)
     if perspective is None:
         return
     try:
@@ -94,11 +82,14 @@ def _workspace(value, path):
 def validate_config(config):
     """Validate the wrapper's own settings without changing the input.
 
-    Raises ValueError with the offending path. Panel configurations, table options, plugin
-    settings and filter expressions are validated by Perspective when they are applied.
+    Raises ValueError with the offending path. Table options, plugin settings and filter expressions
+    are validated by Perspective when they are applied.
     """
     _check(config, "object", "config")
-    for key in ("local", "wait_for_table", "restore_selected_tabs_only", "single_tab"):
+    for key, instead in _REMOVED.items():
+        if key in config:
+            raise ValueError(f"config.{key}: was removed; {instead}")
+    for key in ("local", "wait_for_table"):
         if key in config:
             _check(config[key], "boolean", f"config.{key}")
     if config.get("ws_url") is not None:
@@ -120,12 +111,5 @@ def validate_config(config):
             _check(table.get("name"), "string", f"{path}.name")
             if "architecture" in table and table["architecture"] not in ("server", "client-server"):
                 raise ValueError(f"{path}.architecture: expected server or client-server")
-    for key in ("workspace", "layout"):
-        if config.get(key) is not None:
-            _workspace(config[key], f"config.{key}")
-    for key in ("panel_defaults", "channels"):
-        if key in config:
-            _panels(config[key], f"config.{key}")
-    _aliases(config, "workspace", "layout", "config")
-    _aliases(config, "panel_defaults", "channels", "config")
-    _aliases(config, "restore_selected_tabs_only", "single_tab", "config")
+    if config.get("workspace") is not None:
+        _workspace(config["workspace"], "config.workspace")

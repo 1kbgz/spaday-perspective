@@ -19,7 +19,7 @@ async function mount(page) {
     panel.style.cssText = "display:block;width:800px;height:400px";
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: ["grid"] },
         panels: {
           grid: {
@@ -52,7 +52,7 @@ async function mount(page) {
       );
       document.body.append(button);
     }
-    await panel.save();
+    await panel.saveWorkspace();
   });
   await expect(
     page.locator("perspective-viewer-datagrid regular-table tbody td").first(),
@@ -283,7 +283,7 @@ test("reconnecting reinstalls exactly one keyboard handler", async ({
     const panel = document.querySelector("#copy-panel");
     panel.remove();
     document.body.append(panel);
-    await panel.save();
+    await panel.saveWorkspace();
     // the viewer's methods are not writable, so count at the clipboard instead
     const write = navigator.clipboard.write.bind(navigator.clipboard);
     window.writes = 0;
@@ -350,7 +350,7 @@ test("an external button copies the selection of the panel it names", async ({
     other.style.cssText = "display:block;width:800px;height:400px";
     other.config = document.querySelector("#copy-panel").config;
     document.body.append(other);
-    await other.save();
+    await other.saveWorkspace();
     await navigator.clipboard.writeText("sentinel");
   });
   // selecting in the other panel does not disturb the first panel's selection

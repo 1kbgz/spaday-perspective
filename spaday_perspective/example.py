@@ -262,7 +262,6 @@ panel = (
             {
                 **({"local": True} if IS_PYODIDE else {"ws_url": "/perspective"}),
                 "tables": ["trades"],
-                "panel_defaults": {"trades": layout()["panels"]["market"]},
                 "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
             }
         ),
@@ -315,13 +314,16 @@ page = element(
             "div",
             element("button").text("Live blotter").on("click", SetField("view", "blotter")),
             element("button").text("Group by symbol").on("click", SetField("view", "grouped")),
-            element("button").text("Open trades").on("click", Invoke(by_id("market-grid"), "openTablePanel", "trades")),
+            element("button").text("Open trades").on("click", Invoke(by_id("market-grid"), "addPanel", layout()["panels"]["market"])),
             *(
                 element("button")
                 .text(label)
                 .on(
                     "click",
-                    Invoke(by_id("market-grid"), "showTable", "trades", {"filter": filters}),
+                    Sequence(
+                        Invoke(by_id("market-grid"), "restore", {"filter": filters}, {"panel": "market"}),
+                        Invoke(by_id("market-grid"), "setActivePanel", "market"),
+                    ),
                 )
                 for label, filters in (("Buy trades", [["side", "==", "Buy"]]), ("All trades", [["side", "in", ["Buy", "Sell"]]]))
             ),
@@ -330,13 +332,7 @@ page = element(
             .on(
                 "click",
                 Sequence(
-                    Invoke(by_id("market-grid"), "showTable", "trades", result="trade_panel"),
-                    Invoke(
-                        by_id("market-grid"),
-                        "export",
-                        obj({"panel": field("trade_panel"), "method": "csv"}),
-                        result="exported_trades",
-                    ),
+                    Invoke(by_id("market-grid"), "export", {"panel": "market", "method": "csv"}, result="exported_trades"),
                     Download("trades.csv", field("exported_trades"), "text/csv"),
                 ),
             ),
@@ -349,7 +345,7 @@ page = element(
     element(
         "dialog",
         element("h2").text("Find trade"),
-        element("p").text("Filter trades by an exact column value. Other column filters stay unchanged."),
+        element("p").text("Filter trades by an exact column value. This replaces the panel's current filter."),
         element(
             "div",
             element("label", htmlFor="find-trade-column").text("Column"),
@@ -383,8 +379,7 @@ page = element(
                         Sequence(
                             Invoke(
                                 by_id("market-grid"),
-                                "showTable",
-                                "trades",
+                                "restore",
                                 obj(
                                     {
                                         "filter": arr(
@@ -400,7 +395,8 @@ page = element(
                                         )
                                     }
                                 ),
-                                result="find_panel",
+                                {"panel": "market"},
+                                result="find_applied",
                             ),
                             Invoke(by_id("find-trade-dialog"), "close"),
                         ),

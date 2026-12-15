@@ -45,7 +45,8 @@ test("runs the complete example in Pyodide with a local Perspective engine", asy
     page.evaluate(
       async () =>
         Object.values(
-          (await document.querySelector("perspective-panel").save()).panels,
+          (await document.querySelector("perspective-panel").saveWorkspace())
+            .panels,
         )[0],
     );
   await expect
@@ -211,7 +212,9 @@ test("runs the complete example in Pyodide with a local Perspective engine", asy
   await expect
     .poll(async () =>
       page.evaluate(async () => {
-        const saved = await document.querySelector("perspective-panel").save();
+        const saved = await document
+          .querySelector("perspective-panel")
+          .saveWorkspace();
         return saved.panels[Object.keys(saved.panels)[0]].group_by;
       }),
     )

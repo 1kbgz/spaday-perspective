@@ -35,17 +35,24 @@ def test_legacy_workspace_migration(case):
         assert migrate_layout(result) == result
 
 
-def test_current_layouts_are_stamped_and_keep_closed_channels():
-    layout = {
-        "panels": {"a": {"table": "t"}},
-        "layout": None,
-        "closed_channels": {"t": {"table": "t", "columns": ["x"]}},
-    }
+def test_current_layouts_are_stamped():
+    layout = {"panels": {"a": {"table": "t"}}, "layout": None}
     before = deepcopy(layout)
-    result = migrate_layout(layout)
+    assert migrate_layout(layout) == {**layout, "version": perspective.__version__}
     assert layout == before
-    assert result == {**layout, "version": perspective.__version__}
-    assert result["closed_channels"] is not layout["closed_channels"]
+
+
+@pytest.mark.parametrize("key", ["retained_panel_configs_by_table", "closed_channels"])
+def test_remembered_closed_panels_are_dropped_with_a_warning(key):
+    layout = {"panels": {"a": {"table": "t"}}, "layout": None, key: {"t": {"table": "t", "columns": ["x"]}}}
+    before = deepcopy(layout)
+    with pytest.warns(UserWarning, match=f"layout/{key}: closed panels are no longer remembered"):
+        result = migrate_layout(layout)
+    assert layout == before
+    assert key not in result
+    assert result["panels"] == {"a": {"table": "t"}}
+    with pytest.warns(UserWarning, match=f"config.workspace/{key}: closed panels are no longer remembered"):
+        validate_config({"workspace": layout})
 
 
 def test_an_empty_workspace_migrates_with_its_empty_layout():
@@ -63,8 +70,8 @@ def test_dropped_information_warns_in_migration_and_fails_validation():
     with pytest.warns(UserWarning, match=r"layout/viewers/grid/linked: dropped by ws\.drop_linked"):
         migrated = migrate_layout(LINKED)
     assert migrated["panels"] == {"grid": {"table": "quotes"}}
-    with pytest.raises(ValueError, match=re.escape("config.layout/mode: dropped by ws.drop_linked")):
-        validate_config({"layout": LINKED})
+    with pytest.raises(ValueError, match=re.escape("config.workspace/mode: dropped by ws.drop_linked")):
+        validate_config({"workspace": LINKED})
 
 
 def test_unstamped_current_layouts_are_taken_as_written_by_the_installed_release():
@@ -76,7 +83,7 @@ def test_unstamped_current_layouts_are_taken_as_written_by_the_installed_release
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         result = migrate_layout(layout)
-        validate_config({"layout": layout})
+        validate_config({"workspace": layout})
     assert result["panels"] == layout["panels"]
 
 
@@ -86,23 +93,22 @@ def test_layouts_with_no_current_form_are_rejected():
     current = {"layout": {"type": "tab-layout", "tabs": ["a"]}, "panels": {"a": {"plugin": "Datagrid"}}}
     with pytest.raises(perspective.PerspectiveError, match="has no `table`"):
         migrate_layout(legacy)
-    with pytest.raises(ValueError, match=re.escape("config.layout: viewer.null_table: panel `/panels/a` has no `table`")):
-        validate_config({"layout": legacy})
-    with pytest.raises(ValueError, match=re.escape("config.layout: migrated config is invalid at `/panels/a`: missing field `table`")):
-        validate_config({"layout": current})
+    with pytest.raises(ValueError, match=re.escape("config.workspace: viewer.null_table: panel `/panels/a` has no `table`")):
+        validate_config({"workspace": legacy})
+    with pytest.raises(ValueError, match=re.escape("config.workspace: migrated config is invalid at `/panels/a`: missing field `table`")):
+        validate_config({"workspace": current})
 
 
 def test_validation_warns_about_approximations_and_leaves_the_input_alone():
     config = {
-        "layout": {
+        "workspace": {
             "viewers": {"m": {"table": "quotes"}, "d": {"table": "orders"}},
             "master": {"widgets": ["m"]},
             "detail": {"main": {"type": "tab-area", "widgets": ["d"]}},
-            "closed_channels": {"orders": {"table": "orders"}},
         }
     }
     before = deepcopy(config)
-    with pytest.warns(UserWarning, match=r"config\.layout/layout: the master panels are placed on the left"):
+    with pytest.warns(UserWarning, match=r"config\.workspace/layout: the master panels are placed on the left"):
         validate_config(config)
     assert config == before
 
@@ -117,5 +123,5 @@ def test_a_layout_from_a_newer_patch_passes_through_with_a_warning(monkeypatch):
     monkeypatch.setattr(workspace.perspective, "migrate", lambda kind, value, written_by=None: {"value": value, "notices": [notice], "steps": []})
     with pytest.warns(UserWarning, match="layout: written by Perspective 5.9.99"):
         assert migrate_layout(layout) == layout
-    with pytest.warns(UserWarning, match="config.layout: written by Perspective 5.9.99"):
-        validate_config({"layout": layout})
+    with pytest.warns(UserWarning, match="config.workspace: written by Perspective 5.9.99"):
+        validate_config({"workspace": layout})

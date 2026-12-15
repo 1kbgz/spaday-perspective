@@ -11,14 +11,14 @@ from spaday_perspective import PerspectivePanel, PerspectiveViewer, package
 
 def test_perspective_viewer_preserves_the_panel_binding_and_canonical_config():
     assert PerspectiveViewer is PerspectivePanel
-    config = {"workspace": {"panels": {}}, "panel_defaults": {"trades": {}}, "restore_selected_tabs_only": True}
+    config = {"workspace": {"panels": {}}, "wait_for_table": True}
     node = PerspectiveViewer(config=config).to_node()
     assert node["tag"] == "perspective-panel"
     assert set(node["props"]["config"]["Map"]) == set(config)
 
 
 def test_perspective_panel_serializes_config():
-    node = PerspectivePanel(config={"ws_url": "/perspective", "layout": {"viewers": {}}}).to_node()
+    node = PerspectivePanel(config={"ws_url": "/perspective", "workspace": {"viewers": {}}}).to_node()
     assert node["tag"] == "perspective-panel"
     assert node["props"]["config"]["Map"]["ws_url"] == {"Str": "/perspective"}
 
@@ -154,20 +154,6 @@ def test_panel_serializes_viewer_options_and_declares_events():
     assert node["props"]["themes"]["List"] == [{"Str": "Pro"}, {"Str": "Pro Dark"}]
     assert PerspectivePanel.schema is not None
     assert "perspective-config-update" in PerspectivePanel.schema.events
-
-
-def test_panel_serializes_channel_controls_and_restore_options():
-    node = PerspectivePanel(
-        config={
-            "channels": {"trades": {"title": "Trades", "columns": ["price"]}},
-            "single_tab": True,
-            "wait_for_table": True,
-        },
-    ).to_node()
-    config = node["props"]["config"]["Map"]
-    assert config["channels"]["Map"]["trades"]["Map"]["title"] == {"Str": "Trades"}
-    assert config["single_tab"] == {"Bool": True}
-    assert config["wait_for_table"] == {"Bool": True}
 
 
 def test_icon_masks_match_the_panel():

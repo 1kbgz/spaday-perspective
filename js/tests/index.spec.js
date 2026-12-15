@@ -27,7 +27,7 @@ test("loads named tables from the shared in-browser worker", async ({
     panel.style.cssText = "display:block;width:600px;height:300px";
     panel.config = {
       local: true,
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: ["browser"] },
         panels: {
           browser: {
@@ -98,7 +98,7 @@ test("wait_for_table leaves a panel pending until its table is created", async (
     const config = (name, wait_for_table) => ({
       local: true,
       wait_for_table,
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: ["late"] },
         panels: {
           late: { table: name, plugin: "Datagrid", columns: ["symbol"] },
@@ -202,12 +202,12 @@ test("mirrors client-server tables into the server's worker with the configured 
       tables: [
         { name: "trades", architecture: "client-server", index: "symbol" },
       ],
-      layout: layout("mirrored"),
+      workspace: layout("mirrored"),
     });
     const direct = make({
       ws_url: "/perspective",
       tables: ["trades"],
-      layout: layout("direct"),
+      workspace: layout("direct"),
     });
     const size = async (panel) => {
       // restore re-keys panels to generated ids and binds tables asynchronously; poll the
@@ -303,7 +303,7 @@ test("restores chart plugins alongside the datagrid", async ({ page }) => {
     panel.config = {
       ws_url: "/perspective",
       tables: ["trades"],
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: ["grid", "bar", "tree"] },
         panels: {
           grid: {
@@ -328,7 +328,7 @@ test("restores chart plugins alongside the datagrid", async ({ page }) => {
     };
     document.body.appendChild(panel);
     const plugins = async () => {
-      const token = await panel.save();
+      const token = await panel.saveWorkspace();
       return Object.values(token.panels ?? {})
         .map((p) => p.plugin)
         .sort();
@@ -367,7 +367,7 @@ test("fires perspective-ready once and perspective-error on failure", async ({
     good.config = {
       ws_url: "/perspective",
       tables: ["trades"],
-      layout: layout({
+      workspace: layout({
         one: { table: "trades", plugin: "Datagrid", columns: ["symbol"] },
       }),
     };
@@ -380,11 +380,11 @@ test("fires perspective-ready once and perspective-error on failure", async ({
     // a later config change must not re-fire ready
     good.config = {
       ...good.config,
-      layout: layout({
+      workspace: layout({
         two: { table: "trades", plugin: "Datagrid", columns: ["price"] },
       }),
     };
-    await good.save(); // drain the queue
+    await good.saveWorkspace(); // drain the queue
     const bad = document.createElement("perspective-panel");
     bad.config = { ws_url: "/does-not-exist", ws_name: "missing" };
     const errored = new Promise((resolve, reject) => {
@@ -480,7 +480,7 @@ test("two panels on one server share a single websocket connection", async ({
       panel.config = {
         ws_url: "ws://127.0.0.1:8015/perspective",
         tables: ["trades"],
-        layout: {
+        workspace: {
           layout: { type: "tab-layout", tabs: ["t"] },
           panels: { t: { table: "trades", plugin: "Datagrid" } },
         },
@@ -645,7 +645,7 @@ test("warns, naming what it serves, when another copy registered its elements fi
   ).toContain("@perspective-dev/client ");
 });
 
-test("a stored layout with unknown keys is rejected by the config setter", async ({
+test("a stored workspace with unknown keys is rejected by the config setter", async ({
   page,
 }) => {
   await page.goto("/dist/index.html");
@@ -667,7 +667,7 @@ test("a stored layout with unknown keys is rejected by the config setter", async
     try {
       panel.config = {
         local: true,
-        layout: {
+        workspace: {
           layout: { type: "tab-layout", tabs: ["main"] },
           panels: { main: { table: "unknown-keys", bogus: true } },
         },
@@ -675,12 +675,12 @@ test("a stored layout with unknown keys is rejected by the config setter", async
     } catch (error) {
       rejected = error.message;
     }
-    await panel.save().catch(() => {});
+    await panel.saveWorkspace().catch(() => {});
     return { rejected, errors, config: panel.config };
   });
   // Perspective's schema check runs in the setter, so the viewer is never asked
   expect(result.rejected).toContain(
-    "config.layout: migrated config is invalid",
+    "config.workspace: migrated config is invalid",
   );
   expect(result.rejected).toContain("Unknown config keys");
   expect(result.errors).toEqual([]);

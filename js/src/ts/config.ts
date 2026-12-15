@@ -1,7 +1,5 @@
 // Validation of the wrapper's own settings. Perspective's — panel configs, layouts, plugin settings,
 // themes — are checked by Perspective: `migrate` ahead of time (schema), the viewer when applied.
-import type { Validator } from "@perspective-dev/client";
-
 type Dict = Record<string, unknown>;
 export function sameConfig(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -20,17 +18,6 @@ export function sameConfig(a: unknown, b: unknown): boolean {
   );
 }
 
-function aliases(value: Dict, canonical: string, legacy: string, path: string) {
-  if (
-    canonical in value &&
-    legacy in value &&
-    !sameConfig(value[canonical], value[legacy])
-  )
-    throw new TypeError(
-      `${path}.${canonical}: conflicts with ${path}.${legacy}`,
-    );
-}
-
 function object(value: unknown, path: string): asserts value is Dict {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(`${path}: expected object`);
@@ -44,26 +31,22 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function panels(value: unknown, path: string, validator?: Validator): void {
-  object(value, path);
-  for (const [name, entry] of Object.entries(value)) {
-    object(entry, `${path}.${name}`);
-    try {
-      validator?.validate("panel", { ...entry, table: name });
-    } catch (error) {
-      throw new TypeError(`${path}.${name}: ${errorMessage(error)}`);
-    }
-  }
-}
+// Keys of earlier releases. Any other unknown key is ignored, so without this an old configuration
+// would load an empty viewer and say nothing.
+const REMOVED: Record<string, string> = {
+  layout: "use config.workspace",
+  panel_defaults: "configure each panel in config.workspace.panels",
+  channels: "configure each panel in config.workspace.panels",
+  restore_selected_tabs_only: "config.workspace names the panels to open",
+  single_tab: "config.workspace names the panels to open",
+};
 
-export function validateConfig(value: unknown, validator?: Validator): void {
+export function validateConfig(value: unknown): void {
   object(value, "config");
-  for (const key of [
-    "local",
-    "wait_for_table",
-    "restore_selected_tabs_only",
-    "single_tab",
-  ])
+  for (const [key, instead] of Object.entries(REMOVED))
+    if (key in value)
+      throw new TypeError(`config.${key}: was removed; ${instead}`);
+  for (const key of ["local", "wait_for_table"])
     if (key in value && typeof value[key] !== "boolean")
       throw new TypeError(`config.${key}: expected boolean`);
   if (value.ws_url != null) string(value.ws_url, "config.ws_url");
@@ -96,30 +79,14 @@ export function validateConfig(value: unknown, validator?: Validator): void {
         );
     });
   }
-  for (const field of ["workspace", "layout"]) {
-    if (value[field] == null) continue;
-    let layout = value[field];
-    if (typeof layout === "string") {
-      try {
-        layout = JSON.parse(layout);
-      } catch {
-        throw new TypeError(`config.${field}: invalid JSON`);
-      }
+  if (value.workspace == null) return;
+  let workspace = value.workspace;
+  if (typeof workspace === "string") {
+    try {
+      workspace = JSON.parse(workspace);
+    } catch {
+      throw new TypeError("config.workspace: invalid JSON");
     }
-    object(layout, `config.${field}`);
-    for (const key of ["retained_panel_configs_by_table", "closed_channels"])
-      if (layout[key] != null)
-        panels(layout[key], `config.${field}.${key}`, validator);
-    aliases(
-      layout,
-      "retained_panel_configs_by_table",
-      "closed_channels",
-      `config.${field}`,
-    );
   }
-  for (const field of ["panel_defaults", "channels"])
-    if (field in value) panels(value[field], `config.${field}`, validator);
-  aliases(value, "workspace", "layout", "config");
-  aliases(value, "panel_defaults", "channels", "config");
-  aliases(value, "restore_selected_tabs_only", "single_tab", "config");
+  object(workspace, "config.workspace");
 }

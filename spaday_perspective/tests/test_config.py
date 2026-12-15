@@ -31,8 +31,12 @@ def test_perspective_owned_settings_pass_through():
     # the viewer and the plugin check these when they are applied, not Python
     for config in (
         {"tables": [{"name": "t", "index": [], "limit": -1}]},
-        {"channels": {"t": {"plugin": "Nope", "theme": " ", "plugin_config": {"edit_mode": "wrong", "scroll_mode": True}}}},
-        {"layout": {"panels": {"grid": {"table": "t", "columns": ["absent"], "filter": [["absent", "==", 1]]}}}},
+        {
+            "workspace": {
+                "panels": {"t": {"table": "t", "plugin": "Nope", "theme": " ", "plugin_config": {"edit_mode": "wrong", "scroll_mode": True}}}
+            }
+        },
+        {"workspace": {"panels": {"grid": {"table": "t", "columns": ["absent"], "filter": [["absent", "==", 1]]}}}},
     ):
         validate_config(config)
     PerspectivePanel(themes=["", "dark"]).to_node()
@@ -42,8 +46,10 @@ def test_enums_serialize_as_strings():
     panel = PerspectivePanel(
         themes=[Theme.PRO, Theme.PRO_DARK],
         config={
-            "workspace": {"theme": Theme.PRO_DARK, "panels": {}},
-            "channels": {"t": {"plugin_config": {"edit_mode": EditMode.SELECT_REGION, "align": Alignment.CENTER}}},
+            "workspace": {
+                "theme": Theme.PRO_DARK,
+                "panels": {"t": {"table": "t", "plugin_config": {"edit_mode": EditMode.SELECT_REGION, "align": Alignment.CENTER}}},
+            },
         },
     )
     node = panel.to_node()
@@ -63,8 +69,8 @@ def test_removed_props_fail_naming_their_replacement(name, value, instead):
 def test_fluent_prop_updates_are_validated():
     panel = PerspectivePanel(themes=["Company Dark"])
     panel.to_node()
-    panel.prop("config", {"channels": {"t": "trades"}})
-    with pytest.raises(ValueError, match="config.channels.t"):
+    panel.prop("config", {"tables": "trades"})
+    with pytest.raises(ValueError, match="config.tables"):
         panel.to_node()
 
 
@@ -73,7 +79,7 @@ def test_the_package_imports_and_passes_layouts_through_without_perspective():
     script = (
         "import sys; sys.modules['perspective'] = None\n"
         "from spaday_perspective import migrate_layout, validate_config\n"
-        "validate_config({'layout': {'panels': []}, 'channels': {'t': {'plugin': 1}}})\n"
+        "validate_config({'workspace': {'panels': []}})\n"
         "assert migrate_layout({'viewers': {}}) == {'viewers': {}}\n"
     )
     subprocess.run([sys.executable, "-I", "-c", script], check=True, cwd=Path(__file__).parents[2])
@@ -89,9 +95,9 @@ def test_wrapper_checks_still_run_in_process_without_perspective(monkeypatch):
     assert workspace.migrate_workspace(layout) == (layout, [])
     assert workspace.migrate_workspace(layout)[0] is not layout
     # a panel only the engine would reject passes, and the workspace is not migrated
-    validate_config({"layout": {"panels": []}, "channels": {"t": {"plugin": 1}}})
-    with pytest.raises(ValueError, match="config.channels.t"):
-        validate_config({"channels": {"t": "trades"}})
+    validate_config({"workspace": {"panels": []}})
+    with pytest.raises(ValueError, match="config.workspace: expected object"):
+        validate_config({"workspace": []})
 
 
 def test_themes_must_be_a_list():

@@ -94,19 +94,19 @@ test("plugin settings are reported by the viewer when applied", async ({
       errors.length = 0;
       panel.config = {
         local: true,
-        layout: {
+        workspace: {
           layout: { type: "tab-layout", tabs: ["grid"] },
           panels: { grid: { table: "quotes", plugin, plugin_config } },
         },
       };
-      await panel.save();
+      await panel.saveWorkspace();
       return errors.slice();
     };
     return {
       rejected: await apply({ edit_mode: "invalid" }),
       accepted: await apply({ edit_mode: "SELECT_REGION", scroll_lock: true }),
       chart: await apply({ include_zero: true }, "Y Bar"),
-      saved: await panel.save(),
+      saved: await panel.saveWorkspace(),
     };
   });
   expect(result.rejected).toEqual([

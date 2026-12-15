@@ -1,30 +1,16 @@
 import perspective from "@perspective-dev/client";
 import type { Validator } from "@perspective-dev/client";
 import type {
-  ViewerConfigInitial,
+  WorkspaceConfig,
   WorkspaceConfigUpdate,
 } from "@perspective-dev/viewer";
 import { errorMessage } from "./config.js";
-import type { Layout } from "@perspective-dev/viewer/dist/ts-rs/Layout.d.ts";
-import type { WorkspaceLayout } from "@perspective-dev/viewer/dist/ts-rs/WorkspaceLayout.d.ts";
 
-export type { Layout, WorkspaceLayout };
+/** What `config.workspace` and `restoreWorkspace()` take. */
+export type Workspace = WorkspaceConfigUpdate;
 
-export type PanelConfig = ViewerConfigInitial;
-
-export type WorkspaceUpdate = WorkspaceConfigUpdate;
-
-export type Workspace = Omit<
-  WorkspaceConfigUpdate,
-  "layout" | "panels" | "active"
-> & {
-  layout?: WorkspaceLayout | null;
-  panels?: Record<string, PanelConfig>;
-  active?: string | null;
-  retained_panel_configs_by_table?: Record<string, PanelConfig>;
-  /** Compatibility metadata key used by save() and saveClean(). */
-  closed_channels?: Record<string, PanelConfig>;
-};
+/** What `saveWorkspace()` resolves to. */
+export type SavedWorkspace = WorkspaceConfig;
 
 export type MigrateNotice = ReturnType<Validator["migrate"]>["notices"][number];
 
@@ -54,16 +40,14 @@ function writtenBy(layout: Record<string, unknown>): string | undefined {
   return __PERSPECTIVE_VERSION__;
 }
 
-// The wrapper's own workspace keys, which `migrate()` does not know and so would drop.
-const METADATA = [
-  "retained_panel_configs_by_table",
-  "closed_channels",
-] as const;
+// Releases before 0.13 remembered closed panels in the workspaces they saved. Perspective does not
+// know these keys, and nothing reads them any more.
+const CLOSED_PANELS = ["retained_panel_configs_by_table", "closed_channels"];
 
 // Perspective's schema check needs its `migrate` binary. Awaited at the top level, the fetch would
-// hold the bundle back past the page's `load` (see `ready` in the entry); instead the panel's
-// queue waits on it, and `config` checks a layout in the setter once it is here.
-export let validator: Validator | undefined;
+// hold the bundle back past the page's `load`; instead `ready` in the entry waits on it, so a panel
+// that exists can check a workspace as soon as its `config` is set.
+let validator: Validator | undefined;
 export const validatorReady: Promise<void> = perspective
   .create_validator()
   .then(
@@ -78,22 +62,30 @@ export const validatorReady: Promise<void> = perspective
 function migrateNow(workspace: unknown): MigratedWorkspace {
   const parsed: unknown =
     typeof workspace === "string" ? JSON.parse(workspace) : workspace;
-  const plain =
-    parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Workspace)
-      : undefined;
-  if (!validator)
-    return { value: structuredClone(parsed) as Workspace, notices: [] };
-  const rest = { ...plain };
-  for (const key of METADATA) delete rest[key];
-  const { value, notices } = validator.migrate<Workspace>(
+  const value = structuredClone(parsed) as Record<string, unknown>;
+  const forgotten: MigrateNotice[] = [];
+  const plain = value && typeof value === "object" && !Array.isArray(value);
+  if (plain)
+    for (const key of CLOSED_PANELS) {
+      if (!(key in value)) continue;
+      delete value[key];
+      forgotten.push({
+        kind: "Approximated",
+        pointer: `/${key}`,
+        reason: "closed panels are no longer remembered",
+        step: "spaday-perspective 0.13",
+      });
+    }
+  if (!validator) return { value, notices: forgotten };
+  const migrated = validator.migrate<Workspace>(
     "workspace",
-    plain ? rest : parsed,
-    plain && writtenBy(plain),
+    value,
+    plain ? writtenBy(value) : undefined,
   );
-  for (const key of METADATA)
-    if (plain && key in plain) value[key] = structuredClone(plain[key]);
-  return { value, notices };
+  return {
+    value: migrated.value,
+    notices: [...forgotten, ...migrated.notices],
+  };
 }
 
 export async function migrateWorkspace(
@@ -126,9 +118,9 @@ function dropThemeStamp(value: Workspace, source: unknown): void {
   if (stamp !== "Pro Light" && stamp !== "Pro Dark") return;
   const unthemed = major < 5 || (major === 5 && minor < 13);
   if (value.theme !== stamp && !(unthemed && value.theme === undefined)) return;
-  if (panels.some((panel) => panel.theme !== stamp)) return;
+  if (panels.some((panel) => panel?.theme !== stamp)) return;
   delete value.theme;
-  for (const panel of panels) delete panel.theme;
+  for (const panel of panels) delete panel!.theme;
 }
 
 export function migrateConfig(workspace: unknown, path: string): Workspace {
@@ -149,55 +141,4 @@ export function migrateConfig(workspace: unknown, path: string): Workspace {
     console.warn(`${path}${notice.pointer}: ${describeNotice(notice)}`);
   dropThemeStamp(migrated.value, workspace);
   return migrated.value;
-}
-
-// a workspace with no panels saves its layout as `{}`
-function isTree(layout: WorkspaceLayout | null | undefined): layout is Layout {
-  return !!layout && "type" in layout;
-}
-
-function prune(layout: Layout, keep: Set<string>): Layout | null {
-  if (layout.type === "tab-layout") {
-    const selected = layout.tabs[layout.selected ?? 0];
-    const tabs = layout.tabs.filter((id) => keep.has(id));
-    return tabs.length
-      ? { ...layout, tabs, selected: Math.max(0, tabs.indexOf(selected)) }
-      : null;
-  }
-  const children: Layout[] = [];
-  const sizes: number[] = [];
-  layout.children.forEach((child, index) => {
-    const kept = prune(child, keep);
-    if (kept) {
-      children.push(kept);
-      sizes.push(layout.sizes[index]);
-    }
-  });
-  if (children.length === 1) return children[0];
-  return children.length ? { ...layout, children, sizes } : null;
-}
-
-/** Remove closed panels while retaining the selected tab and split proportions. */
-export function pruneLayout(
-  layout: WorkspaceLayout | null | undefined,
-  keep: Set<string>,
-): WorkspaceLayout | null {
-  if (!isTree(layout)) return layout ?? null;
-  return prune(layout, keep) ?? {};
-}
-
-export function tabStacks(
-  layout: WorkspaceLayout | null | undefined,
-): Extract<Layout, { type: "tab-layout" }>[] {
-  if (!isTree(layout)) return [];
-  return layout.type === "tab-layout"
-    ? [layout]
-    : layout.children.flatMap(tabStacks);
-}
-
-/** Whether a layout places any panel: neither `{}` nor a split with no children. */
-export function placesPanels(
-  layout: WorkspaceLayout | null | undefined,
-): layout is Layout {
-  return tabStacks(layout).length > 0;
 }

@@ -30,16 +30,14 @@ test("the Python example exports the view through the viewer's export", async ({
 
 const PAGE = "http://127.0.0.1:8016";
 
-test("legacy workspace configs retain multiple tabs, sizing, and save shape", async ({
-  page,
-}) => {
+test("a workspace keeps its tabs and fills the panel", async ({ page }) => {
   await page.goto(PAGE);
   const result = await page.locator("#panel").evaluate(async (panel) => {
     // the panel is defined once the viewer has loaded, which the page's `load` does not wait for
     await customElements.whenDefined("perspective-panel");
     panel.config = {
       ...panel.config,
-      layout: {
+      workspace: {
         layout: { type: "tab-layout", tabs: ["first", "second"], selected: 1 },
         panels: {
           first: { table: "positions", plugin: "Datagrid", title: "First" },
@@ -47,11 +45,9 @@ test("legacy workspace configs retain multiple tabs, sizing, and save shape", as
         },
       },
     };
-    const saved = await panel.save();
-    const clean = await panel.saveClean();
+    const saved = await panel.saveWorkspace();
     return {
       saved,
-      clean,
       panelHeight: panel.clientHeight,
       viewerHeight: panel.viewer.offsetHeight,
     };
@@ -61,10 +57,6 @@ test("legacy workspace configs retain multiple tabs, sizing, and save shape", as
   expect(
     Object.values(result.saved.panels).map((panel) => panel.title),
   ).toEqual(["First", "Second"]);
-  expect(Object.keys(result.clean).sort()).toEqual(
-    Object.keys(result.saved).sort(),
-  );
-  expect(result.clean).not.toHaveProperty("closed_channels");
 });
 
 test("both libraries render on one page with no collision", async ({
@@ -168,15 +160,14 @@ test("the downstream bundle satisfies the Python surface it is bound to", async 
   expect(await page.evaluate(script)).toEqual([]);
 });
 
-test("Python controls reopen a channel and update its filter without resetting grouping", async ({
+test("Python controls open a panel and update a filter without resetting grouping", async ({
   page,
 }) => {
   await page.goto("http://127.0.0.1:8015");
   const workspace = page.locator("#market-grid");
-  const state = () =>
-    workspace.evaluate(
-      async (panel) => Object.values((await panel.save()).panels)[0],
-    );
+  const panels = () =>
+    workspace.evaluate(async (panel) => (await panel.saveWorkspace()).panels);
+  const market = async () => (await panels()).market;
   await expect(
     page
       .getByRole("button", { name: "Copy trade to form", exact: true })
@@ -186,21 +177,28 @@ test("Python controls reopen a channel and update its filter without resetting g
     .getByRole("button", { name: "Group by symbol", exact: true })
     .click();
   await expect
-    .poll(async () => (await state()).group_by)
+    .poll(async () => (await market()).group_by)
     .toEqual(["symbol", "side"]);
   await page.getByRole("button", { name: "Buy trades", exact: true }).click();
   await expect
-    .poll(async () => (await state()).filter)
+    .poll(async () => (await market()).filter)
     .toEqual([["side", "==", "Buy"]]);
-  expect((await state()).group_by).toEqual(["symbol", "side"]);
-  await workspace.evaluate((panel) => panel.closeChannel("trades"));
+  expect((await market()).group_by).toEqual(["symbol", "side"]);
   await page.getByRole("button", { name: "Open trades", exact: true }).click();
-  await expect
-    .poll(async () => (await state())?.filter)
-    .toEqual([["side", "==", "Buy"]]);
+  await expect.poll(async () => Object.keys(await panels()).length).toBe(2);
+  const [opened] = Object.entries(await panels()).find(
+    ([id]) => id !== "market",
+  );
+  expect((await panels())[opened]).toMatchObject({
+    table: "trades",
+    title: "Live market activity",
+    filter: [],
+  });
   await page.getByRole("button", { name: "All trades", exact: true }).click();
   await expect
-    .poll(async () => (await state()).filter)
+    .poll(async () => (await market()).filter)
     .toEqual([["side", "in", ["Buy", "Sell"]]]);
-  expect((await state()).group_by).toEqual(["symbol", "side"]);
+  expect((await market()).group_by).toEqual(["symbol", "side"]);
+  // the new panel is its own: what was done to the other did not reach it
+  expect((await panels())[opened].filter).toEqual([]);
 });

@@ -73,7 +73,7 @@ page = element("div", id="app").child(
             config={
                 "ws_url": "/perspective",
                 "tables": ["positions"],
-                "layout": {
+                "workspace": {
                     "layout": {"type": "tab-layout", "tabs": ["positions"]},
                     "panels": {"positions": {"table": "positions", "plugin": "Datagrid"}},
                 },
