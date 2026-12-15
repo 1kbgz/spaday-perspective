@@ -30,16 +30,7 @@ package = ComponentPackage(
     provides=json.loads(_VERSIONS.read_text(encoding="utf-8")) if _VERSIONS.exists() else {},
 )
 
-#: Page mode → the Perspective theme ``<perspective-panel>`` applies for it. A panel with no
-#: ``theme`` follows the nearest ``wa-dark`` / ``wa-light`` ancestor to one of these. ``theme`` and
-#: ``themes`` accept the keys as shorthands and pass any other name to Perspective unchanged, which
-#: is how an application selects a theme of its own once the page carries its CSS::
-#:
-#:     PerspectiveViewer(...).compute("theme", cond(field("dark"), "Acme Dark", "Acme Light"))
-THEMES = {"light": "Pro Light", "dark": "Pro Dark"}
-
 __all__ = [
-    "THEMES",
     "Alignment",
     "EditMode",
     "PerspectivePanel",

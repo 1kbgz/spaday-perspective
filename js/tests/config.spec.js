@@ -117,25 +117,18 @@ test("plugin settings are reported by the viewer when applied", async ({
   expect(result.saved.panels.grid.plugin).toBe("Y Bar");
 });
 
-test("bundled themes and custom theme names remain usable", async ({
-  page,
-}) => {
+test("every bundled theme is registered with the viewer", async ({ page }) => {
   await page.goto("/dist/index.html");
-  const result = await page.evaluate(async () => {
-    await globalThis.__spadayPerspective.worker();
+  const themes = await page.evaluate(async () => {
+    await customElements.whenDefined("perspective-panel");
     const panel = document.createElement("perspective-panel");
     document.body.append(panel);
-    panel.theme = "Company Dark";
-    return {
-      themes: await panel.viewer.getThemes(),
-      custom: panel.theme,
-    };
+    return panel.viewer.getThemes();
   });
   const bundled = [
     ...read(
       "../node_modules/@perspective-dev/viewer/dist/css/themes.css",
     ).matchAll(/perspective-viewer\[theme=((?:[^\]\\]|\\.)+)\]/g),
   ].map((match) => match[1].replace(/\\(.)/g, "$1"));
-  expect(result.themes.sort()).toEqual([...new Set(bundled)].sort());
-  expect(result.custom).toBe("Company Dark");
+  expect(themes.sort()).toEqual([...new Set(bundled)].sort());
 });

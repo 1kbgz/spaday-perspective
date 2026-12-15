@@ -108,6 +108,27 @@ export async function migrateLayout(layout: unknown): Promise<Workspace> {
   return value;
 }
 
+// Earlier releases of this wrapper wrote the application's theme onto every panel, and since
+// Perspective 5.13 onto the workspace, so what they saved would pin one appearance for good. A
+// saved workspace whose themes are all that stamp loses them. Perspective before 5.13 had no
+// workspace theme, so its absence only counts in a workspace that old; in a newer one it means the
+// panels were themed by hand. A layout nobody saved (it has no `version`) is kept as written.
+function dropThemeStamp(value: Workspace, source: unknown): void {
+  const { version, viewers } = (
+    typeof source === "string" ? JSON.parse(source) : source
+  ) as { version?: string; viewers?: unknown };
+  if (version === undefined && viewers === undefined) return;
+  const [major, minor] = (version ?? "4.0").split(".").map(Number);
+  const panels = Object.values(value.panels ?? {});
+  const stamp = panels[0]?.theme;
+  if (stamp !== "Pro Light" && stamp !== "Pro Dark") return;
+  const unthemed = major < 5 || (major === 5 && minor < 13);
+  if (value.theme !== stamp && !(unthemed && value.theme === undefined)) return;
+  if (panels.some((panel) => panel.theme !== stamp)) return;
+  delete value.theme;
+  for (const panel of panels) delete panel.theme;
+}
+
 export function migrateConfig(workspace: unknown, path: string): Workspace {
   let migrated: MigratedWorkspace;
   try {
@@ -124,6 +145,7 @@ export function migrateConfig(workspace: unknown, path: string): Workspace {
     );
   for (const notice of migrated.notices)
     console.warn(`${path}${notice.pointer}: ${describeNotice(notice)}`);
+  dropThemeStamp(migrated.value, workspace);
   return migrated.value;
 }
 

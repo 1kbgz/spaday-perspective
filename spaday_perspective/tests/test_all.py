@@ -6,7 +6,7 @@ from pathlib import Path
 from spaday import generate
 from spaday.bootstrap import bootstrap
 
-from spaday_perspective import THEMES, PerspectivePanel, PerspectiveViewer, package
+from spaday_perspective import PerspectivePanel, PerspectiveViewer, package
 
 
 def test_perspective_viewer_preserves_the_panel_binding_and_canonical_config():
@@ -17,11 +17,10 @@ def test_perspective_viewer_preserves_the_panel_binding_and_canonical_config():
     assert set(node["props"]["config"]["Map"]) == set(config)
 
 
-def test_perspective_panel_serializes_config_and_theme():
-    node = PerspectivePanel(config={"ws_url": "/perspective", "layout": {"viewers": {}}}, theme="dark").to_node()
+def test_perspective_panel_serializes_config():
+    node = PerspectivePanel(config={"ws_url": "/perspective", "layout": {"viewers": {}}}).to_node()
     assert node["tag"] == "perspective-panel"
     assert node["props"]["config"]["Map"]["ws_url"] == {"Str": "/perspective"}
-    assert node["props"]["theme"] == {"Str": "dark"}
 
 
 def test_perspective_panel_serializes_local_worker_mode():
@@ -112,15 +111,6 @@ def test_package_drives_bootstrap_asset_url():
     assert 'src="/components/perspective/cdn/index.js"' in bootstrap(packages=[package])
 
 
-def test_themes_match_the_panel():
-    """THEMES is what a Python author discovers; the map in index.ts is what the panel applies."""
-    source = (Path(__file__).parent.parent.parent / "js" / "src" / "ts" / "index.ts").read_text(encoding="utf-8")
-    match = re.search(r"const THEMES: Record<string, string> = \{(.*?)\};", source, re.DOTALL)
-    assert match is not None
-    block = match.group(1)
-    assert dict(re.findall(r'(\w+): "([^"]+)"', block)) == THEMES
-
-
 def test_package_publishes_perspective_under_its_own_specifiers():
     html = bootstrap(packages=[package])
     assert '"@perspective-dev/viewer": "/components/perspective/vendor/@perspective-dev/viewer/dist/cdn/perspective-viewer.js"' in html
@@ -158,11 +148,11 @@ def test_perspective_python_pin_matches_the_bundled_js_client():
 
 
 def test_panel_serializes_viewer_options_and_declares_events():
-    node = PerspectivePanel(settings=True, autosize=False, throttle=500, themes=["light", "dark"]).to_node()
+    node = PerspectivePanel(settings=True, autosize=False, throttle=500, themes=["Pro", "Pro Dark"]).to_node()
     assert node["props"]["settings"] == {"Bool": True}
     assert node["props"]["autosize"] == {"Bool": False}
     assert node["props"]["throttle"] == {"Int": 500}
-    assert node["props"]["themes"]["List"] == [{"Str": "light"}, {"Str": "dark"}]
+    assert node["props"]["themes"]["List"] == [{"Str": "Pro"}, {"Str": "Pro Dark"}]
     assert PerspectivePanel.schema is not None
     assert "perspective-config-update" in PerspectivePanel.schema.events
 

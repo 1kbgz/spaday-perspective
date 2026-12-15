@@ -6,8 +6,9 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from spaday import field
 
-from spaday_perspective import THEMES, Alignment, EditMode, PerspectivePanel, Theme, validate_config
+from spaday_perspective import Alignment, EditMode, PerspectivePanel, Theme, validate_config
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "config-validation.json").read_text())
 
@@ -34,22 +35,33 @@ def test_perspective_owned_settings_pass_through():
         {"layout": {"panels": {"grid": {"table": "t", "columns": ["absent"], "filter": [["absent", "==", 1]]}}}},
     ):
         validate_config(config)
-    PerspectivePanel(theme=" ", themes=["", "dark"]).to_node()
+    PerspectivePanel(themes=["", "dark"]).to_node()
 
 
 def test_enums_serialize_as_strings():
-    assert set(Theme) == {*THEMES, *THEMES.values()}
     panel = PerspectivePanel(
-        theme=Theme.DARK, config={"channels": {"t": {"plugin_config": {"edit_mode": EditMode.SELECT_REGION, "align": Alignment.CENTER}}}}
+        themes=[Theme.PRO, Theme.PRO_DARK],
+        config={
+            "workspace": {"theme": Theme.PRO_DARK, "panels": {}},
+            "channels": {"t": {"plugin_config": {"edit_mode": EditMode.SELECT_REGION, "align": Alignment.CENTER}}},
+        },
     )
     node = panel.to_node()
-    assert node["props"]["theme"] == {"Str": "dark"}
+    assert node["props"]["themes"]["List"] == [{"Str": "Pro"}, {"Str": "Pro Dark"}]
+    assert node["props"]["config"]["Map"]["workspace"]["Map"]["theme"] == {"Str": "Pro Dark"}
     assert "SELECT_REGION" in json.dumps(node)
     assert '"center"' in json.dumps(node)
 
 
-def test_custom_themes_and_fluent_prop_updates():
-    panel = PerspectivePanel(theme="Company Dark", themes=["Company Dark"])
+@pytest.mark.parametrize("name,value,instead", [("theme", "dark", "color-scheme")])
+def test_removed_props_fail_naming_their_replacement(name, value, instead):
+    for panel in (PerspectivePanel(**{name: value}), PerspectivePanel().bind(name, "state"), PerspectivePanel().compute(name, field("state"))):
+        with pytest.raises(ValueError, match=f"{name} was removed; .*{instead}"):
+            panel.to_node()
+
+
+def test_fluent_prop_updates_are_validated():
+    panel = PerspectivePanel(themes=["Company Dark"])
     panel.to_node()
     panel.prop("config", {"channels": {"t": "trades"}})
     with pytest.raises(ValueError, match="config.channels.t"):

@@ -22,8 +22,7 @@ class EditMode(StrEnum):
 
 
 class Theme(StrEnum):
-    LIGHT = "light"
-    DARK = "dark"
+    PRO = "Pro"
     PRO_LIGHT = "Pro Light"
     PRO_DARK = "Pro Dark"
 

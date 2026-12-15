@@ -18,17 +18,11 @@
               }
             },
             {
-              "name": "theme",
-              "type": {
-                "text": "string"
-              }
-            },
-            {
               "name": "themes",
               "type": {
                 "text": "unknown"
               },
-              "description": "Theme names offered by the status-bar picker; light/dark map to Pro Light/Pro Dark."
+              "description": "Perspective theme names offered by the status-bar picker. Include Pro, the theme that follows the page's color-scheme; without it the viewer shows the first theme listed."
             },
             {
               "name": "autosize",

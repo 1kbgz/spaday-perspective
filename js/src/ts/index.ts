@@ -271,11 +271,6 @@ ready.catch((error) =>
   console.error("perspective-panel: Perspective failed to load", error),
 );
 
-const THEMES: Record<string, string> = {
-  light: "Pro Light",
-  dark: "Pro Dark",
-};
-
 // Perspective's events do not bubble out of `<perspective-viewer>`; re-dispatch the
 // observational set from the panel (bubbling + composed) so spaday's declarative
 // `.on("perspective-config-update", ...)` works. The cancelable `-before` events are
@@ -297,7 +292,6 @@ const REDISPATCH = [
 
 // the panel's writable properties, which a page may set before the element is defined
 const PROPERTIES = [
-  "theme",
   "themes",
   "config",
   "autosize",
@@ -306,6 +300,23 @@ const PROPERTIES = [
   "settings",
   "copyMethod",
 ];
+
+// Members of earlier releases. Using one fails with its replacement's name rather than doing nothing.
+const REMOVED: Record<string, string> = {
+  theme:
+    "light and dark follow the page's CSS `color-scheme`; name a theme in config.workspace.theme",
+};
+
+// Perspective's "Pro" theme is both light and dark, and takes the operating system's setting on a
+// page that declares no `color-scheme`. Here it takes the page's, which is light when undeclared,
+// and spaday's `wa-dark` / `wa-light` page modes declare one. A viewer showing another theme leaves
+// a "Pro" panel inside it to Perspective's own rule, since that theme sets the viewer's scheme.
+const COLOR_SCHEME_STYLES = `
+perspective-panel > perspective-viewer[theme="Pro"],
+perspective-panel > perspective-viewer[theme="Pro"] [theme="Pro"] { color-scheme: inherit; }
+:where(.wa-dark) { color-scheme: dark; }
+:where(.wa-light) { color-scheme: light; }
+`;
 
 let stylesInjected = false;
 
@@ -317,7 +328,8 @@ function injectStyles(): void {
   if (stylesInjected || typeof document === "undefined") return;
   stylesInjected = true;
   const style = document.createElement("style");
-  style.textContent = PERSPECTIVE_THEMES.toString() + ICON_STYLES;
+  style.textContent =
+    PERSPECTIVE_THEMES.toString() + COLOR_SCHEME_STYLES + ICON_STYLES;
   document.head.appendChild(style);
 }
 
@@ -330,9 +342,8 @@ function wsUrl(url: string): string {
 // Perspective 5's `<perspective-viewer>` is the multi-panel workspace element
 // (the separate `<perspective-workspace>` is gone): `load(client)` binds every
 // server table, `restoreWorkspace`/`saveWorkspace` carry the whole-element
-// config (the single-panel `restore`/`save` are the per-panel forms). Theme is
-// viewer config now, not an attribute; the element auto-sizes, so no manual
-// resize plumbing.
+// config (the single-panel `restore`/`save` are the per-panel forms). The element
+// auto-sizes, so no manual resize plumbing.
 type Viewer = ClipboardViewer &
   Pick<
     HTMLPerspectiveViewerElement,
@@ -356,6 +367,7 @@ type Viewer = ClipboardViewer &
     ): Promise<void>;
     saveWorkspace(): Promise<unknown>;
     flush(): Promise<unknown>;
+    restyleElement(): Promise<unknown>;
     resetThemes(themes?: string[] | null): Promise<unknown>;
     setAutoSize(autosize: boolean): void;
     setAutoPause(autopause: boolean): Promise<unknown>;
@@ -387,9 +399,7 @@ class PerspectivePanel extends HTMLElement {
   #loaded = false;
   #unchecked = false;
   #readyFired = false;
-  #theme = "Pro Light";
-  #explicitTheme = false;
-  #modeObserver: MutationObserver | null = null;
+  #unfollowColorScheme: (() => void) | null = null;
   #themes: string[] | null = null;
   #autosize: boolean | null = null;
   #autopause: boolean | null = null;
@@ -406,7 +416,7 @@ class PerspectivePanel extends HTMLElement {
   connectedCallback(): void {
     injectStyles();
     // properties set before the element was defined shadow its accessors; hand them over
-    for (const name of PROPERTIES) {
+    for (const name of [...PROPERTIES, ...Object.keys(REMOVED)]) {
       if (!hasOwn(this, name)) continue;
       const value = (this as unknown as Record<string, unknown>)[name];
       delete (this as unknown as Record<string, unknown>)[name];
@@ -467,7 +477,7 @@ class PerspectivePanel extends HTMLElement {
       this.#viewer,
       () => this.#copyMethod,
     );
-    this.#followPageMode();
+    this.#followColorScheme();
     this.#apply();
   }
 
@@ -480,8 +490,8 @@ class PerspectivePanel extends HTMLElement {
   disconnectedCallback(): void {
     this.#clipboard?.dispose();
     this.#clipboard = null;
-    this.#modeObserver?.disconnect();
-    this.#modeObserver = null;
+    this.#unfollowColorScheme?.();
+    this.#unfollowColorScheme = null;
   }
 
   /** Page-wide Perspective defaults; set before loading/restoring any workspace. */
@@ -606,45 +616,30 @@ class PerspectivePanel extends HTMLElement {
       : Promise.reject(new Error("Perspective panel is not connected"));
   }
 
-  set theme(name: string) {
-    this.#explicitTheme = true;
-    this.#modeObserver?.disconnect();
-    this.#modeObserver = null;
-    this.#theme = THEMES[name] ?? name;
-    this.#applyTheme();
-  }
-  get theme(): string {
-    return this.#theme;
-  }
-
-  // With no explicit `theme`, follow spaday's page-mode convention: the nearest
-  // `wa-dark`/`wa-light` ancestor (root class set by `bind_root_class("wa-dark", ...)`)
-  // picks Pro Dark / Pro Light, and a MutationObserver tracks class changes live.
-  // Setting `theme` at any point takes over permanently.
-  #pageMode(): string {
-    const scope = this.closest(".wa-dark, .wa-light");
-    const dark = scope
-      ? scope.classList.contains("wa-dark")
-      : document.documentElement.classList.contains("wa-dark");
-    return dark ? THEMES.dark : THEMES.light;
-  }
-
-  #followPageMode(): void {
-    if (this.#explicitTheme || this.#modeObserver) return;
-    const apply = () => {
-      const next = this.#pageMode();
-      if (next !== this.#theme) {
-        this.#theme = next;
-        this.#applyTheme();
-      }
-    };
-    apply();
-    this.#modeObserver = new MutationObserver(apply);
-    this.#modeObserver.observe(document.documentElement, {
+  // A drawn panel keeps the colors it was drawn with until it is restyled. Page modes are classes,
+  // and a class can change any ancestor's `color-scheme`, so the one computed here is compared.
+  #followColorScheme(): void {
+    if (this.#unfollowColorScheme) return;
+    const restyle = () =>
+      void this.#enqueue(() => this.#viewer?.restyleElement());
+    let scheme = getComputedStyle(this).colorScheme;
+    const observer = new MutationObserver(() => {
+      const next = getComputedStyle(this).colorScheme;
+      if (next === scheme) return;
+      scheme = next;
+      restyle();
+    });
+    observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class"],
       subtree: true,
     });
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    system.addEventListener("change", restyle);
+    this.#unfollowColorScheme = () => {
+      observer.disconnect();
+      system.removeEventListener("change", restyle);
+    };
   }
 
   set config(config: PerspectiveConfig) {
@@ -673,7 +668,7 @@ class PerspectivePanel extends HTMLElement {
   set themes(names: string[] | null) {
     if (names != null && !Array.isArray(names))
       throw new TypeError("themes: expected array");
-    this.#themes = names?.map((name) => THEMES[name] ?? name) ?? null;
+    this.#themes = names ?? null;
     this.#enqueue(() => this.#viewer?.resetThemes(this.#themes));
   }
   get themes(): string[] | null {
@@ -741,39 +736,6 @@ class PerspectivePanel extends HTMLElement {
       });
     this.#queue = queued;
     return queued;
-  }
-
-  // Theme rides viewer config in 5.x; queue it behind wasm init and any
-  // in-flight load/restore. Before the first `load` there is nothing to theme —
-  // and restore on an empty element creates a deferred table-less panel whose
-  // config-update dispatch errors ("Panel has no `table`") — so pre-load themes
-  // just park in #theme, which #apply restores after loading.
-  #applyTheme(): void {
-    if (!this.#loaded) return;
-    this.#enqueue(() => this.#restoreTheme());
-  }
-
-  // Perspective 5.13 separates the workspace interface from each panel, including inactive tabs.
-  async #restoreTheme(): Promise<void> {
-    if (!this.#viewer) return;
-    const viewer = this.#viewer;
-    const theme = this.#theme;
-    const ws = (await viewer.saveWorkspace()) as Workspace;
-    await viewer.restoreWorkspace({ theme });
-    await Promise.all(
-      Object.keys(ws.panels ?? {}).map((id) =>
-        viewer.restore({ theme }, { panel: id }),
-      ),
-    );
-  }
-
-  // The application theme replaces saved panel themes before restored plugins render.
-  #themedWorkspace(workspace: Workspace): Workspace {
-    const cloned = structuredClone(workspace);
-    cloned.theme = this.#theme;
-    for (const panel of Object.values(cloned.panels ?? {}))
-      panel.theme = this.#theme;
-    return cloned;
   }
 
   #hasTable(name: string, config = this.#config): boolean {
@@ -853,7 +815,7 @@ class PerspectivePanel extends HTMLElement {
     config = this.#config,
   ): Promise<void> {
     if (!this.#viewer) return;
-    const prepared = this.#themedWorkspace(workspace);
+    const prepared = structuredClone(workspace);
     for (const [name, cached] of Object.entries(
       prepared.retained_panel_configs_by_table ??
         prepared.closed_channels ??
@@ -1035,7 +997,6 @@ class PerspectivePanel extends HTMLElement {
               ? structuredClone(this.#config.panel_defaults![name])
               : {}),
             table: name,
-            theme: this.#theme,
           });
       const update: Partial<PanelConfig> = existing ? {} : config;
       if (patch.filter?.length) {
@@ -1234,9 +1195,6 @@ class PerspectivePanel extends HTMLElement {
                 config,
               );
             }
-          } else if (this.#loaded && !this.#readyFired) {
-            // A client can load before the application opens its first table.
-            await this.#viewer.restoreWorkspace({ theme: this.#theme });
           }
           if (generation !== this.#configGeneration) return;
           this.#lastSelectedTabsOnly = !!config.restore_selected_tabs_only;
@@ -1330,6 +1288,17 @@ class PerspectivePanel extends HTMLElement {
   saveClean(): Promise<unknown> {
     return this.save();
   }
+}
+
+for (const [name, instead] of Object.entries(REMOVED)) {
+  const removed = () => {
+    throw new TypeError(`perspective-panel: ${name} was removed; ${instead}`);
+  };
+  Object.defineProperty(PerspectivePanel.prototype, name, {
+    get: removed,
+    set: removed,
+    configurable: true,
+  });
 }
 
 /* Lend the page's one Perspective engine to any other library on the page.

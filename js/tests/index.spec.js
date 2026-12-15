@@ -1,21 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-test("registers a themed Perspective viewer without connecting eagerly", async ({
+test("registers a Perspective viewer without connecting eagerly", async ({
   page,
 }) => {
   await page.goto("/dist/index.html");
   await page.evaluate(() => {
-    const panel = document.createElement("perspective-panel");
-    panel.theme = "dark";
-    document.body.appendChild(panel);
+    document.body.appendChild(document.createElement("perspective-panel"));
   });
-
-  await expect(page.locator("perspective-panel")).toHaveJSProperty(
-    "theme",
-    "Pro Dark",
-  );
-  // Perspective 5: the viewer IS the multi-panel workspace element, and theme is
-  // viewer config (applied via restore), not an attribute
+  // Perspective 5: the viewer IS the multi-panel workspace element
   await expect(
     page.locator("perspective-panel perspective-viewer"),
   ).toBeAttached();
@@ -70,7 +62,7 @@ test("the panel is defined only once the viewer is, and takes over earlier prope
   const result = await page.evaluate(async () => {
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:600px;height:300px";
-    panel.theme = "dark";
+    panel.throttle = 250;
     panel.config = { local: true };
     document.body.append(panel);
     const before = {
@@ -82,7 +74,7 @@ test("the panel is defined only once the viewer is, and takes over earlier prope
       before,
       viewer: !!customElements.get("perspective-viewer"),
       inner: typeof panel.viewer.setCommandSchema,
-      theme: panel.theme,
+      throttle: panel.throttle,
       config: panel.config,
       own: Object.keys(panel),
     };
@@ -91,7 +83,7 @@ test("the panel is defined only once the viewer is, and takes over earlier prope
     before: { panel: false, method: "undefined" },
     viewer: true,
     inner: "function",
-    theme: "Pro Dark",
+    throttle: 250,
     config: expect.objectContaining({ local: true }),
     own: [],
   });
@@ -137,32 +129,6 @@ test("wait_for_table leaves a panel pending until its table is created", async (
   });
   expect(r).toEqual({ strict: "error", waited: "ready" });
   await expect(page.locator("#waited")).toContainText("NVDA");
-});
-
-test("an unthemed panel follows the wa-dark page mode until themed explicitly", async ({
-  page,
-}) => {
-  await page.goto("/dist/index.html");
-  await page.evaluate(() => {
-    document.body.appendChild(document.createElement("perspective-panel"));
-  });
-  const panel = page.locator("perspective-panel");
-  await expect(panel).toHaveJSProperty("theme", "Pro Light");
-
-  await page.evaluate(() => document.documentElement.classList.add("wa-dark"));
-  await expect(panel).toHaveJSProperty("theme", "Pro Dark");
-
-  await page.evaluate(() =>
-    document.documentElement.classList.remove("wa-dark"),
-  );
-  await expect(panel).toHaveJSProperty("theme", "Pro Light");
-
-  // an explicit theme takes over: later mode flips no longer apply
-  await page.evaluate(() => {
-    document.querySelector("perspective-panel").theme = "dark";
-    document.documentElement.classList.remove("wa-dark");
-  });
-  await expect(panel).toHaveJSProperty("theme", "Pro Dark");
 });
 
 test("runs the Python workspace and submits trades", async ({ page }) => {
@@ -317,34 +283,6 @@ test("the inner viewer fills the panel", async ({ page }) => {
   expect(sizes.viewer).toBe(sizes.panel);
 });
 
-test("a pre-load theme does not error the config-update dispatch", async ({
-  page,
-}) => {
-  // spaday applies the theme prop before config, so the panel used to call
-  // viewer.restore({theme}) on the empty element — creating a deferred panel with
-  // no `table`, whose perspective-config-update dispatch logs
-  // "[config-update dispatch] Panel has no `table`"
-  const errors = [];
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  await page.goto("http://127.0.0.1:8015");
-  await expect(page.locator("perspective-panel")).toBeVisible();
-  // wait until the workspace is actually bound (past the load/restore window)
-  await page.waitForFunction(async () => {
-    try {
-      const table = await document
-        .querySelector("perspective-panel")
-        .viewer.getTable({ wait: false });
-      return (await table.size()) >= 0;
-    } catch {
-      return false;
-    }
-  });
-  await page.waitForTimeout(1000);
-  expect(errors.filter((e) => e.includes("Panel has no"))).toEqual([]);
-});
-
 test("a closed-sidebar layout restore leaves the settings attribute unset", async ({
   page,
 }) => {
@@ -367,101 +305,6 @@ test("a closed-sidebar layout restore leaves the settings attribute unset", asyn
   await expect(panel.locator("perspective-viewer")).not.toHaveAttribute(
     "settings",
   );
-});
-
-test("theme applies to every panel, not just the active one", async ({
-  page,
-}) => {
-  // Perspective 5 records a concrete theme per panel at creation and a bare
-  // restore({theme}) restyles only the ACTIVE panel — unthemed background panels
-  // would render the registry default (light) forever. save() is no witness (it
-  // falls back to the element-level selected theme), so assert the RENDERED
-  // background of every panel's datagrid.
-  await page.goto("/dist/index.html");
-  await page.evaluate(() => {
-    const layout = {
-      layout: { type: "tab-layout", tabs: ["a", "b"] },
-      panels: {
-        a: { table: "trades", plugin: "Datagrid" },
-        b: { table: "trades", plugin: "Datagrid" },
-      },
-    };
-    const panel = document.createElement("perspective-panel");
-    panel.style.cssText = "display:block;width:600px;height:300px";
-    panel.theme = "dark";
-    panel.config = {
-      ws_url: "ws://127.0.0.1:8015/perspective",
-      tables: ["trades"],
-      layout,
-    };
-    document.body.appendChild(panel);
-  });
-  const grids = page.locator("perspective-viewer-datagrid");
-  await expect(grids).toHaveCount(2, { timeout: 30000 });
-  const backgrounds = async () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll("perspective-viewer-datagrid")].map(
-        (g) => getComputedStyle(g).backgroundColor,
-      ),
-    );
-  await expect(async () => {
-    const dark = await backgrounds();
-    expect(dark[0]).toBe(dark[1]);
-    expect(dark[0]).not.toBe("rgb(255, 255, 255)");
-  }).toPass({ timeout: 15000 });
-  await page.evaluate(() => {
-    document.querySelector("perspective-panel").theme = "light";
-  });
-  await expect(async () => {
-    const light = await backgrounds();
-    expect(light[0]).toBe(light[1]);
-    expect(light[0]).toBe("rgb(255, 255, 255)");
-  }).toPass({ timeout: 15000 });
-});
-
-test("stamps the theme onto every panel of a multi-panel workspace", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await page.goto("http://127.0.0.1:8015");
-  await expect(page.locator("perspective-panel")).toBeVisible();
-  const r = await page.evaluate(async () => {
-    const panels = Object.fromEntries(
-      ["a", "b", "c"].map((name) => [
-        name,
-        { table: "trades", plugin: "Datagrid", columns: ["symbol", "price"] },
-      ]),
-    );
-    const panel = document.createElement("perspective-panel");
-    panel.style.cssText = "display:block;width:900px;height:300px";
-    panel.config = {
-      ws_url: "/perspective",
-      tables: ["trades"],
-      layout: { layout: { type: "tab-layout", tabs: ["a", "b", "c"] }, panels },
-    };
-    document.body.appendChild(panel);
-    const themes = async () => {
-      const token = await panel.save(); // drains the queue first
-      return Object.values(token.panels ?? {}).map((p) => p.theme);
-    };
-    // wait for the initial workspace (3 panels) to settle
-    for (let i = 0; i < 60 && (await themes()).length !== 3; i++)
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    panel.theme = "dark"; // concurrent per-panel restores, live tables still streaming
-    // immediately queue a layout replacement behind the theme work
-    panel.config = {
-      ...panel.config,
-      layout: { layout: { type: "tab-layout", tabs: ["a", "b"] }, panels },
-    };
-    let saved = await themes();
-    for (let i = 0; i < 60 && saved.length !== 2; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      saved = await themes();
-    }
-    return saved;
-  });
-  expect(r.length).toBe(2); // the queued layout replacement landed after the theme work
-  for (const theme of r) expect(theme).toBe("Pro Dark");
 });
 
 test("restores chart plugins alongside the datagrid", async ({ page }) => {

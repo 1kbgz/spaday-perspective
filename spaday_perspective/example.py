@@ -256,7 +256,6 @@ panel = (
             ),
         ),
     )
-    .compute("theme", cond(field("dark"), "dark", "light"))
     .compute(
         "config",
         obj(
@@ -499,10 +498,10 @@ styles = """
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; background: #eef2f7; }
-  .dashboard { min-height: 100vh; box-sizing: border-box; padding: 2.5rem; color: #172033;
+  .dashboard { color-scheme: light; min-height: 100vh; box-sizing: border-box; padding: 2.5rem; color: #172033;
     background: radial-gradient(circle at top right, #cffafe, transparent 32%), #f8fafc;
     font-family: Inter, ui-sans-serif, system-ui, sans-serif; transition: .2s ease; }
-  .dashboard.dark { color: #e5eefb; background: radial-gradient(circle at top right, #164e63, transparent 32%), #0f172a; }
+  .dashboard.dark { color-scheme: dark; color: #e5eefb; background: radial-gradient(circle at top right, #164e63, transparent 32%), #0f172a; }
   .page-header, .metrics, .workspace-heading, .workspace-shell, .order-card { max-width: 78rem; margin-inline: auto; }
   .page-header, .workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
   .eyebrow { margin: 0; color: #0891b2; font-size: .72rem; font-weight: 800; letter-spacing: .16em; }

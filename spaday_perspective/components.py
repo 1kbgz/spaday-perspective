@@ -19,13 +19,12 @@ class PerspectivePanel(Component):
         summary="Perspective workspace whose data connection and layout are configured by a serializable prop.",
         props=(
             PropertySchema(name="config", kind="json", choices=(), default=None, description=None),
-            PropertySchema(name="theme", kind="string", choices=(), default=None, description=None),
             PropertySchema(
                 name="themes",
                 kind="json",
                 choices=(),
                 default=None,
-                description="Theme names offered by the status-bar picker; light/dark map to Pro Light/Pro Dark.",
+                description="Perspective theme names offered by the status-bar picker. Include Pro, the theme that follows the page's color-scheme; without it the viewer shows the first theme listed.",
             ),
             PropertySchema(
                 name="autosize",
@@ -82,7 +81,6 @@ class PerspectivePanel(Component):
         *children: Child,
         key: str | None = None,
         config: Any = None,
-        theme: str | None = None,
         themes: Any = None,
         autosize: bool | None = None,
         autopause: bool | None = None,
@@ -96,7 +94,6 @@ class PerspectivePanel(Component):
             key=key,
             props={
                 "config": config,
-                "theme": theme,
                 "themes": themes,
                 "autosize": autosize,
                 "autopause": autopause,
