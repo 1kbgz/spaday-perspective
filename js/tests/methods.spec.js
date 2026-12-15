@@ -1,11 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 // Perspective's methods are called on the panel by their own names. These check that each reaches
 // the viewer, in order, and that the panel adds nothing beyond the client of a mirrored table.
 async function mount(page, config = {}) {
   await page.goto("/dist/index.html");
   await page.evaluate(async (config) => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     for (const name of ["quotes", "orders"])
       await worker.table(
         [

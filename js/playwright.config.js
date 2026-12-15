@@ -30,7 +30,7 @@ export default defineConfig({
     {
       name: "webkit-workspace",
       testMatch:
-        /(?:workspace|workspace-restores|themes|methods|config|config-defaults|example-find|commands|embedding|filter-restores)\.spec\.js/,
+        /(?:workspace|workspace-restores|themes|methods|registry|config|config-defaults|example-find|commands|embedding|filter-restores)\.spec\.js/,
       use: { ...devices["Desktop Safari"] },
     },
   ],
@@ -57,7 +57,7 @@ export default defineConfig({
             timeout: 120 * 1000,
           },
           {
-            // a downstream component library sharing the page with <perspective-panel>
+            // a server with no updates of its own, for the tests that make their own tables;
             // by path, not `-m`: the tests directory is not an importable package
             command: "python ../spaday_perspective/tests/integration.py",
             url: "http://127.0.0.1:8016",

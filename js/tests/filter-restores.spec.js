@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 for (const [architecture, queued] of [
   "local",
@@ -17,11 +17,8 @@ for (const [architecture, queued] of [
     });
     await page.goto("http://127.0.0.1:8016");
     await page.evaluate(async (architecture) => {
-      const engine = globalThis.__spadayPerspective;
-      const client =
-        architecture === "local"
-          ? await engine.worker()
-          : await engine.client("/perspective");
+      const local = architecture === "local";
+      const client = await (local ? window.psp.worker() : window.psp.server());
       const name = `filters-${crypto.randomUUID()}`;
       const source = await client.table(
         [
@@ -43,14 +40,12 @@ for (const [architecture, queued] of [
         { scopes: ["datagrid-row"] },
       );
       panel.config = {
-        ...(architecture === "local"
-          ? { local: true }
-          : { ws_url: "/perspective" }),
+        ...(!local && { ws_url: "/perspective" }),
         tables: [
           {
             name,
             index: "id",
-            architecture: architecture === "local" ? "server" : architecture,
+            architecture: local ? "server" : architecture,
           },
         ],
         workspace: {
@@ -63,6 +58,7 @@ for (const [architecture, queued] of [
         window.filterErrors.push(String(event.detail)),
       );
       document.body.append(panel);
+      if (local) await panel.load(client);
       await panel.saveWorkspace();
       window.filterTest = { panel, source };
     }, architecture);

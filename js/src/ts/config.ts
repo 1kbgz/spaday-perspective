@@ -22,6 +22,8 @@ const REMOVED: Record<string, string> = {
   channels: "configure each panel in config.workspace.panels",
   restore_selected_tabs_only: "config.workspace names the panels to open",
   single_tab: "config.workspace names the panels to open",
+  local:
+    "leave ws_url out and call load(client) on the panel, with a worker from the bundle's `perspective`",
 };
 
 export function validateConfig(value: unknown): void {
@@ -29,15 +31,10 @@ export function validateConfig(value: unknown): void {
   for (const [key, instead] of Object.entries(REMOVED))
     if (key in value)
       throw new TypeError(`config.${key}: was removed; ${instead}`);
-  for (const key of ["local", "wait_for_table"])
-    if (key in value && typeof value[key] !== "boolean")
-      throw new TypeError(`config.${key}: expected boolean`);
+  if ("wait_for_table" in value && typeof value.wait_for_table !== "boolean")
+    throw new TypeError("config.wait_for_table: expected boolean");
   if (value.ws_url != null) string(value.ws_url, "config.ws_url");
-  if (value.ws_name != null) {
-    string(value.ws_name, "config.ws_name");
-    if (value.ws_name === "local")
-      throw new TypeError("config.ws_name: local is the page's own worker");
-  }
+  if (value.ws_name != null) string(value.ws_name, "config.ws_name");
   if (
     "default_architecture" in value &&
     !["server", "client-server"].includes(value.default_architecture as string)

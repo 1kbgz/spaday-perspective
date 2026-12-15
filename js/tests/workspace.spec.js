@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 import { readFileSync } from "node:fs";
 
 const legacyLayouts = JSON.parse(
@@ -27,7 +27,7 @@ const WORKSPACE = {
 async function mount(page, workspace = WORKSPACE) {
   await page.goto("/dist/index.html");
   await page.evaluate(async (workspace) => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     for (const name of ["quotes", "orders"]) {
       await worker.table(
         [
@@ -44,9 +44,9 @@ async function mount(page, workspace = WORKSPACE) {
     panel.addEventListener("perspective-error", (event) =>
       window.errors.push(String(event.detail?.message ?? event.detail)),
     );
-    panel.config = { local: true, workspace };
-    document.body.appendChild(panel);
-    await panel.saveWorkspace();
+    panel.config = { workspace };
+    document.body.append(panel);
+    await panel.load(worker);
   }, workspace);
 }
 
@@ -67,7 +67,7 @@ test("a saved workspace is Perspective's own and restores every live edit", asyn
     const native = await panel.viewer.saveWorkspace();
     await panel.restore({ columns: ["symbol"] }, { panel: "quotes" });
     await panel.removePanel("orders");
-    panel.config = { local: true, workspace: JSON.stringify(saved) };
+    panel.config = { workspace: JSON.stringify(saved) };
     return {
       saved,
       native,
@@ -141,7 +141,7 @@ test("an emptied workspace saves its layout as {} and restores and reopens from 
     const panel = document.querySelector("#workspace");
     await panel.restoreWorkspace({ panels: {} });
     const empty = await panel.saveWorkspace();
-    panel.config = { local: true, workspace: empty };
+    panel.config = { workspace: empty };
     const restored = await panel.saveWorkspace();
     await panel.addPanel({ table: "quotes" });
     return {
@@ -171,12 +171,12 @@ test("a failed restore can be retried with the same workspace", async ({
       layout: { type: "tab-layout", tabs: ["late"] },
       panels: { late: { table: "late" } },
     };
-    panel.config = { local: true, workspace: late };
+    panel.config = { workspace: late };
     // A failed upstream restore may leave a table-less panel that cannot be saved.
     await panel.saveWorkspace().catch(() => undefined);
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ symbol: "MSFT" }], { name: "late" });
-    panel.config = { local: true, workspace: late };
+    panel.config = { workspace: late };
     const recovered = await panel.saveWorkspace();
     await panel.addPanel({ table: "quotes" });
     return {
@@ -263,7 +263,7 @@ test("auto-pause stops hidden grid rendering while table updates continue", asyn
       }
     }
     window.streamingTable = await (
-      await globalThis.__spadayPerspective.worker()
+      await window.psp.worker()
     ).open_table("orders");
     await window.streamingTable.update([{ symbol: "MSFT", price: 450 }]);
   });
@@ -301,7 +301,7 @@ for (const fixture of legacyLayouts) {
       const panel = document.querySelector("#workspace");
       const converted = await migrateLayout(input);
       const saved = await panel.saveWorkspace();
-      panel.config = { local: true, workspace: saved };
+      panel.config = { workspace: saved };
       return {
         converted,
         saved,
@@ -337,7 +337,6 @@ test("information a layout upgrade would drop is rejected by pointer and the cur
     let rejected;
     try {
       panel.config = {
-        local: true,
         workspace: {
           viewers: { grid: { table: "quotes", linked: true } },
           detail: {

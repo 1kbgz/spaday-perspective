@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 // `copy` and `export` are the viewer's own; these check the panel hands them through unchanged and
 // that its one addition, Ctrl+C / Cmd+C inside a grid, goes through the same `copy` with the
@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 async function mount(page) {
   await page.goto("/dist/index.html");
   await page.evaluate(async () => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table(
       [
         { symbol: "AAPL", price: 210 },
@@ -18,7 +18,6 @@ async function mount(page) {
     panel.id = "copy-panel";
     panel.style.cssText = "display:block;width:800px;height:400px";
     panel.config = {
-      local: true,
       workspace: {
         layout: { type: "tab-layout", tabs: ["grid"] },
         panels: {
@@ -36,6 +35,7 @@ async function mount(page) {
       window.copyErrors.push(event.detail.message),
     );
     document.body.append(panel);
+    await panel.load(worker);
     for (const [name, options] of [
       ["Copy view", undefined],
       ["Copy selection", { method: "csv-selected" }],
@@ -350,7 +350,7 @@ test("an external button copies the selection of the panel it names", async ({
     other.style.cssText = "display:block;width:800px;height:400px";
     other.config = document.querySelector("#copy-panel").config;
     document.body.append(other);
-    await other.saveWorkspace();
+    await other.load(await window.psp.worker());
     await navigator.clipboard.writeText("sentinel");
   });
   // selecting in the other panel does not disturb the first panel's selection

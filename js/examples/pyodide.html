@@ -4,16 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>spaday-perspective in Pyodide</title>
-    <script type="importmap">
-      {
-        "imports": {
-          "@perspective-dev/client": "./components/perspective/vendor/@perspective-dev/client/dist/cdn/perspective.js",
-          "@perspective-dev/viewer": "./components/perspective/vendor/@perspective-dev/viewer/dist/cdn/perspective-viewer.js",
-          "@perspective-dev/viewer-charts": "./components/perspective/vendor/@perspective-dev/viewer-charts/dist/cdn/perspective-viewer-charts.js",
-          "@perspective-dev/viewer-datagrid": "./components/perspective/vendor/@perspective-dev/viewer-datagrid/dist/cdn/perspective-viewer-datagrid.js"
-        }
-      }
-    </script>
     <style>
       #pyodide-status {
         position: sticky;
@@ -50,7 +40,7 @@
         mount,
         Store,
       } from "./runtime/spaday/cdn/index.js";
-      import "./components/perspective/cdn/index.js";
+      import { perspective } from "./components/perspective/cdn/index.js";
       import * as transports from "./runtime/spaday/transports/cdn/index.js";
 
       const status = document.querySelector("#pyodide-status");
@@ -219,8 +209,8 @@
               .querySelector("script").textContent;
             document.head.append(commands);
 
-            const perspective = await globalThis.__spadayPerspective.worker();
-            trades = await perspective.table(rows, {
+            const engine = await perspective.worker();
+            trades = await engine.table(rows, {
               name: "trades",
               index: "id",
               metadata: {
@@ -257,8 +247,11 @@
               );
             });
             mount(document.querySelector("#example-root"), tree, store);
+            await customElements.whenDefined("perspective-panel");
+            const panel = document.querySelector("perspective-panel");
+            await panel.load(engine);
             await panelReady;
-            handOffPageScroll(document.querySelector("perspective-panel"));
+            handOffPageScroll(panel);
 
             window.setInterval(
               () => worker.postMessage({ type: "flush" }),

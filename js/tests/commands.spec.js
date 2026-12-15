@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 // `setCommandSchema` is the viewer's own; these check the panel hands it through, holds a schema
 // set before it connects, re-dispatches `perspective-command` and supplies its icon masks.
@@ -12,7 +12,7 @@ async function mount(page, { early = true, panel = {} } = {}) {
   await page.goto("/dist/index.html");
   await page.evaluate(
     async ({ early, panel: extra }) => {
-      const client = await globalThis.__spadayPerspective.worker();
+      const client = await window.psp.worker();
       await client.table(
         [
           { id: 1, region: "east", value: 10 },
@@ -36,7 +36,6 @@ async function mount(page, { early = true, panel = {} } = {}) {
         });
       if (early) await set();
       panel.config = {
-        local: true,
         workspace: {
           panels: {
             main: {
@@ -53,7 +52,7 @@ async function mount(page, { early = true, panel = {} } = {}) {
         window.commands.push(event.detail),
       );
       document.body.append(panel);
-      await panel.saveWorkspace();
+      await panel.load(client);
       if (!early) await set();
     },
     { early, panel },

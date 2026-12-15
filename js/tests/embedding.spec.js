@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 import { build } from "esbuild";
 
 const webawesome = await build({
@@ -25,10 +25,9 @@ async function mount(page, tabs = false) {
       }),
     );
   await page.goto("/dist/index.html");
-  await page.waitForFunction(() => !!globalThis.__spadayPerspective);
   await page.evaluate(async (tabs) => {
     await customElements.whenDefined("perspective-panel");
-    const client = await globalThis.__spadayPerspective.worker();
+    const client = await window.psp.worker();
     await client.table(
       [
         { id: 1, value: "One" },
@@ -40,7 +39,6 @@ async function mount(page, tabs = false) {
     panel.id = "embedded";
     panel.style.cssText = "width:100%;height:300px;min-width:0";
     panel.config = {
-      local: true,
       workspace: {
         panels: { main: { table: "rows", columns: ["id", "value"] } },
         layout: { type: "tab-layout", tabs: ["main"] },
@@ -55,6 +53,7 @@ async function mount(page, tabs = false) {
       group.querySelector('[name="rows"]').append(panel);
       document.body.append(group);
     } else document.body.append(panel);
+    await panel.load(client);
   }, tabs);
 }
 
@@ -124,7 +123,6 @@ test("narrow workspace frames stay bounded and resize by dragging", async ({
   await page.locator("#embedded").evaluate(async (panel) => {
     panel.style.width = "480px";
     panel.config = {
-      local: true,
       workspace: {
         panels: {
           left: {

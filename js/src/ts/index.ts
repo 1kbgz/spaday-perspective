@@ -1,6 +1,3 @@
-// the guard must execute before the upstream imports register their elements
-import { restoreDefine } from "./define-guard.js";
-import perspective from "@perspective-dev/client";
 import type {
   ExportMethod,
   HTMLPerspectiveViewerElement,
@@ -11,11 +8,21 @@ import { DEFAULT_COPY_METHOD, installClipboard } from "./clipboard.js";
 import { ICON_STYLES } from "./icons.js";
 import { validateConfig } from "./config.js";
 import {
+  createViewer,
+  perspective,
+  viewerClass,
+  viewerReady,
+} from "./perspective.js";
+import {
   migrateConfig,
   validatorReady,
   type SavedWorkspace,
   type Workspace,
 } from "./workspace.js";
+
+/** Perspective's client module. A page that holds its own data makes a worker with it, creates its
+ * tables there and hands the worker to a panel's `load()`. */
+export { perspective };
 
 export {
   migrateLayout,
@@ -34,9 +41,9 @@ export interface PerspectiveTableConfig {
 }
 
 export interface PerspectiveConfig {
+  /** The server's Perspective websocket. Without it the panel waits for `load(client)`. */
   ws_url?: string;
   ws_name?: string;
-  local?: boolean;
   tables?: (string | PerspectiveTableConfig)[];
   default_architecture?: PerspectiveArchitecture;
   workspace?: unknown;
@@ -47,32 +54,22 @@ type PspClient = Awaited<ReturnType<typeof perspective.websocket>>;
 type PspTable = Awaited<ReturnType<PspClient["open_table"]>>;
 type PspView = Awaited<ReturnType<PspTable["view"]>>;
 
-declare const __PERSPECTIVE_VERSION__: string;
-
 type Mirror = { view: PspView; table: PspTable };
 
-/* Perspective cannot load twice on a page, so the copy this bundle owns is the page's copy and is
- * shared rather than duplicated: one websocket client per server, one worker per server for its
- * mirrored tables, one worker for the page's own tables, and one copy of any mirrored table. A
- * workspace of four panels on one server pays for one connection and one engine.
+/* Panels share what they connect to: one websocket client per server, one worker per server for its
+ * mirrored tables, and one copy of any mirrored table. A workspace of four panels on one server
+ * pays for one connection and one engine.
  *
  * Every client is named, because a panel config's `client` names the client hosting its `table`: a
- * websocket client by `config.ws_name`, its mirror worker by that name plus `-mirror`, and the
- * page's own worker `local`.
- *
- * Sharing reaches other libraries on the page too: their own @perspective-dev imports resolve to
- * this copy through the package's import map, and `__spadayPerspective` (at the bottom of this file)
- * lends them these same clients rather than new ones. */
+ * websocket client by `config.ws_name`, and its mirror worker by that name plus `-mirror`. */
 type Server = {
   name: string;
   client?: Promise<PspClient>;
   mirror?: Promise<PspClient>;
 };
 const DEFAULT_NAME = "server";
-const LOCAL_NAME = "local";
 const MIRROR_SUFFIX = "-mirror";
 const servers = new Map<string, Server>();
-let localWorker: Promise<PspClient> | null = null;
 const sharedMirrors = new Map<
   string,
   { mirror: Promise<Mirror>; refs: number }
@@ -91,8 +88,6 @@ function server(url: string, name?: string): Server {
     return existing;
   }
   const wanted = name ?? DEFAULT_NAME;
-  if (wanted === LOCAL_NAME)
-    throw new Error(`config.ws_name: "${LOCAL_NAME}" is the page's own worker`);
   const claims = [wanted, wanted + MIRROR_SUFFIX];
   for (const [held, entry] of servers)
     if (
@@ -107,43 +102,21 @@ function server(url: string, name?: string): Server {
   return entry;
 }
 
-/* The promise is cached, not the resolved client, so concurrent callers share one connection.
- * All wait on `ready` first: the engine binary has to be instantiated before a client exists, and
- * a caller that skips it gets `Missing perspective-client.wasm`. The panel always awaited it; a
- * borrower reaching for a client directly has no way to, so the registry owns the wait. */
-function sharedClient(url: string, name?: string): Promise<PspClient> {
-  let entry: Server;
-  try {
-    entry = server(url, name);
-  } catch (error) {
-    return Promise.reject(error);
-  }
-  entry.client ??= ready.then(() =>
-    perspective.websocket(wsUrl(url), { name: entry.name }),
-  );
+// The promise is cached, not the resolved client, so concurrent callers share one connection.
+async function sharedClient(url: string, name?: string): Promise<PspClient> {
+  const entry = server(url, name);
+  entry.client ??= perspective.websocket(wsUrl(url), { name: entry.name });
   return entry.client;
 }
 
 /* Each `worker()` call starts its own engine, so a server's mirrors get one to themselves: two
  * servers hosting one table name can both be mirrored, and neither collides with a page table. */
-function mirrorWorker(url: string): Promise<PspClient> {
-  let entry: Server;
-  try {
-    entry = server(url);
-  } catch (error) {
-    return Promise.reject(error);
-  }
-  entry.mirror ??= ready.then(() =>
-    perspective.worker(undefined, { name: entry.name + MIRROR_SUFFIX }),
-  );
+async function mirrorWorker(url: string): Promise<PspClient> {
+  const entry = server(url);
+  entry.mirror ??= perspective.worker(undefined, {
+    name: entry.name + MIRROR_SUFFIX,
+  });
   return entry.mirror;
-}
-
-function sharedWorker(): Promise<PspClient> {
-  localWorker ??= ready.then(() =>
-    perspective.worker(undefined, { name: LOCAL_NAME }),
-  );
-  return localWorker;
 }
 
 function mirrorKey(url: string, table: PerspectiveTableConfig): string {
@@ -219,37 +192,16 @@ async function releaseMirror(key: string): Promise<void> {
   await mirror.view.delete().catch(() => {});
 }
 
-// Perspective's CDN builds initialize themselves from their own URLs. The viewer instantiates the
-// client binary with a top-level await and then defines `<perspective-viewer>`, which is where the
-// client looks for it; imported statically, that await would hold this whole module back, including
-// the engine it lends. So the viewer and its plugins load dynamically, and `<perspective-panel>` is
-// defined only once they have: a defined panel always holds a working viewer. A panel the page
-// mounted earlier is upgraded then, taking the properties already set on it. The define-guard stays
-// up until the viewer's elements are registered. The client only registers the server binary; it is
-// fetched on the first `worker()` call (a `client-server` table architecture), so `server`-only
-// pages never pay for it.
-const ready = Promise.all([
-  import("@perspective-dev/viewer"),
-  import("@perspective-dev/viewer-datagrid"),
-  import("@perspective-dev/viewer-charts"),
-  import("@perspective-dev/viewer-summary"),
-  validatorReady,
-])
-  .finally(() =>
-    restoreDefine(`@perspective-dev/client ${__PERSPECTIVE_VERSION__}`, [
-      "perspective-viewer",
-      "perspective-viewer-datagrid",
-      "perspective-viewer-datagrid-toolbar",
-    ]),
-  )
-  .then(() => customElements.whenDefined("perspective-viewer"))
-  .then(() => {
+// `<perspective-panel>` is defined only once the viewer is, so a defined panel always holds a working
+// viewer. A panel the page mounted earlier is upgraded then, taking the properties already set on it.
+Promise.all([viewerReady, validatorReady]).then(
+  () => {
     injectStyles();
     if (!customElements.get("perspective-panel"))
       customElements.define("perspective-panel", PerspectivePanel);
-  });
-ready.catch((error) =>
-  console.error("perspective-panel: Perspective failed to load", error),
+  },
+  (error: unknown) =>
+    console.error("perspective-panel: Perspective failed to load", error),
 );
 
 // Perspective's events do not bubble out of `<perspective-viewer>`; re-dispatch the
@@ -400,21 +352,17 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
       );
     });
     forward(STATIC, (panel, name, args) =>
-      panel.#enqueue(() =>
-        call(customElements.get("perspective-viewer"), name, args),
-      ),
+      panel.#enqueue(() => call(viewerClass(), name, args)),
     );
   }
 
-  // `<perspective-panel>` is defined after `<perspective-viewer>`, so this is always a working one
-  readonly #viewer = document.createElement("perspective-viewer");
+  readonly #viewer = createViewer();
   #config: PerspectiveConfig = {};
   #workspace: Workspace | undefined; // `config.workspace`, in the installed release's form
   #configGeneration = 0;
   #connection: string | null = null;
   #lastWorkspace: string | null = null;
   #lastMirrored: string | null = null;
-  #localLoaded = false;
   #loadedMirrorWorkers = new Set<PspClient>();
   #mirrors: string[] = [];
   #loaded = false;
@@ -692,11 +640,6 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
         )
           return;
         if (config.ws_url) await this.#connect(config, config.ws_url);
-        if (config.local && !this.#localLoaded) {
-          this.#localLoaded = true;
-          await this.#viewer.load(await sharedWorker());
-          this.#loaded = true;
-        }
         if (generation !== this.#configGeneration) return;
         const workspace = JSON.stringify(config.workspace);
         if (
@@ -770,32 +713,5 @@ for (const [name, instead] of Object.entries(REMOVED)) {
     configurable: true,
   });
 }
-
-/* Lend the page's one Perspective engine to any other library on the page.
- *
- * Perspective registers global custom element names, so a second copy on the page throws from
- * `customElements.define` and the two engines cannot coexist. A library that accepts an injected
- * client can skip its own `@perspective-dev` imports entirely, which is what avoids the second copy
- * -- but it needs a client to inject, and this bundle previously exported nothing to the page.
- *
- * `client(url, name?)` hands back the same websocket client `<perspective-panel>` uses for that
- * server, `mirror(url)` the worker holding that server's mirrored tables, and `worker()` the page's
- * own engine, not new ones. All stay lazy, so a page using only the borrower never starts an engine
- * it does not need, and neither does a page using only the panel.
- *
- * `version` is the Perspective version actually bundled here: a consumer resolving its own
- * `^5.3.0` can end up a patch ahead, so it should compare and refuse rather than half-work. */
-Object.defineProperty(globalThis, "__spadayPerspective", {
-  value: Object.freeze({
-    version: __PERSPECTIVE_VERSION__,
-    client: (url: string, name?: string): Promise<PspClient> =>
-      sharedClient(url, name),
-    mirror: (url: string): Promise<PspClient> => mirrorWorker(url),
-    worker: (): Promise<PspClient> => sharedWorker(),
-  }),
-  configurable: true,
-  enumerable: false,
-  writable: false,
-});
 
 export { PerspectivePanel };

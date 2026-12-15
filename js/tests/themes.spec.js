@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 const LIGHT = "rgb(255, 255, 255)";
 const DARK = "rgb(36, 37, 38)";
@@ -15,7 +15,7 @@ async function mount(page, { workspace = WORKSPACE, css = "" } = {}) {
   await page.goto("/dist/index.html");
   await page.evaluate(
     async ({ workspace, css }) => {
-      const worker = await globalThis.__spadayPerspective.worker();
+      const worker = await window.psp.worker();
       await worker.table([{ change: -1 }, { change: -2 }], { name: "quotes" });
       const style = document.createElement("style");
       style.textContent = css;
@@ -25,13 +25,14 @@ async function mount(page, { workspace = WORKSPACE, css = "" } = {}) {
       const panel = document.createElement("perspective-panel");
       panel.id = "workspace";
       panel.style.cssText = "display:block;width:800px;height:400px";
-      panel.config = { local: true, ...(workspace && { workspace }) };
+      panel.config = { ...(workspace && { workspace }) };
       const ready = new Promise((resolve, reject) => {
         panel.addEventListener("perspective-ready", resolve, { once: true });
         panel.addEventListener("perspective-error", reject, { once: true });
       });
       shell.append(panel);
       document.body.append(shell);
+      await panel.load(worker);
       await ready;
       const rgb = (color) => {
         const probe = document.createElement("i");
@@ -121,13 +122,12 @@ test("the wrapper never sends the viewer a theme the configuration does not name
         },
       });
     }
-    panel.config = { local: true, workspace };
+    panel.config = { workspace };
     await panel.saveWorkspace();
     document.documentElement.classList.add("wa-dark");
     await new Promise((resolve) => setTimeout(resolve, 100));
     const { columns } = workspace.panels.a;
     panel.config = {
-      local: true,
       workspace: {
         ...workspace,
         theme: "Pro Light",
@@ -270,8 +270,8 @@ test("a workspace theme and one panel's own theme survive a restore and a save",
   const again = await page.evaluate(async () => {
     const panel = document.querySelector("#workspace");
     const saved = await panel.saveWorkspace();
-    panel.config = { local: true, workspace: {} };
-    panel.config = { local: true, workspace: saved };
+    panel.config = { workspace: {} };
+    panel.config = { workspace: saved };
     return window.themes();
   });
   expect(again).toEqual(themes);

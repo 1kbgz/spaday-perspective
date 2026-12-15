@@ -260,7 +260,7 @@ panel = (
         "config",
         obj(
             {
-                **({"local": True} if IS_PYODIDE else {"ws_url": "/perspective"}),
+                **({} if IS_PYODIDE else {"ws_url": "/perspective"}),  # in Pyodide the page loads its own worker
                 "tables": ["trades"],
                 "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
             }

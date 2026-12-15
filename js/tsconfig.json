@@ -15,7 +15,7 @@
     // oxlint still flags unused in our own code. Restore when fixed upstream.
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
-    "outDir": "./dist/esm",
+    "outDir": "./dist/types",
     "resolveJsonModule": true,
     "rootDir": "./src/ts",
     "skipLibCheck": true,

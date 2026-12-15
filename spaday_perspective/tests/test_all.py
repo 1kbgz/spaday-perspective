@@ -23,11 +23,6 @@ def test_perspective_panel_serializes_config():
     assert node["props"]["config"]["Map"]["ws_url"] == {"Str": "/perspective"}
 
 
-def test_perspective_panel_serializes_local_worker_mode():
-    node = PerspectivePanel(config={"local": True, "tables": ["trades"]}).to_node()
-    assert node["props"]["config"]["Map"]["local"] == {"Bool": True}
-
-
 def test_set_command_schema_is_a_method_and_the_event_is_declared():
     assert PerspectivePanel.schema is not None
     assert "perspective-command" in PerspectivePanel.schema.events
@@ -111,20 +106,18 @@ def test_package_drives_bootstrap_asset_url():
     assert 'src="/components/perspective/cdn/index.js"' in bootstrap(packages=[package])
 
 
-def test_package_publishes_perspective_under_its_own_specifiers():
+def test_package_serves_one_bundle_and_the_files_beside_it():
     html = bootstrap(packages=[package])
-    assert '"@perspective-dev/viewer": "/components/perspective/vendor/@perspective-dev/viewer/dist/cdn/perspective-viewer.js"' in html
-    # the bundle's own imports resolve through the map, so it must come first
-    assert html.index('type="importmap"') < html.index('src="/components/perspective/cdn/index.js"')
-
-
-def test_published_imports_are_served():
-    for specifier, path in package.imports:
-        assert (package.assets_dir / path).is_file(), f"{specifier} maps to {path}, which the build did not produce"
-    # the CDN builds find their engine binaries beside them, laid out as in node_modules
-    vendor = package.assets_dir / "vendor" / "@perspective-dev"
-    assert (vendor / "viewer" / "dist" / "wasm" / "perspective-viewer.wasm").is_file()
-    assert (vendor / "server" / "dist" / "wasm" / "perspective-server.wasm").is_file()
+    assert "@perspective-dev" not in html
+    assert not package.imports
+    beside = package.assets_dir / "cdn" / "perspective"
+    assert {path.name for path in beside.iterdir()} == {
+        "perspective-docs.json",
+        "perspective-migrate.wasm",
+        "perspective-server.memory64.wasm",
+        "perspective-server.wasm",
+        "perspective-viewer.wasm",
+    }
 
 
 def test_generated_component_is_current():

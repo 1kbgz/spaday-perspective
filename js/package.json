@@ -11,8 +11,8 @@
   "jsdelivr": "dist/cdn/index.js",
   "exports": {
     ".": {
-      "types": "./dist/esm/index.d.ts",
-      "default": "./dist/esm/index.js"
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/cdn/index.js"
     },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
@@ -20,7 +20,7 @@
   "files": [
     "dist/**/*"
   ],
-  "types": "./dist/esm/index.d.ts",
+  "types": "./dist/types/index.d.ts",
   "publishConfig": {
     "access": "public"
   },

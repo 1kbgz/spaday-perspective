@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 // Every mirror is a `table(view)` replica. The entry's `index` / `limit` are the copy's own options,
 // the server table's index or limit inherited when they are omitted; only a limit on an indexed
@@ -19,8 +19,7 @@ for (const [mode, index, limit, warns] of [
     });
     await page.goto("http://127.0.0.1:8016");
     const result = await page.evaluate(async (mode) => {
-      const engine = globalThis.__spadayPerspective;
-      const remote = await engine.client("/perspective");
+      const remote = await window.psp.server();
       const name = `index-${crypto.randomUUID()}`;
       const source = await remote.table([{ id: 1, alternate: "one" }], {
         name,
@@ -44,12 +43,14 @@ for (const [mode, index, limit, warns] of [
                   : {}),
           },
         ],
+        workspace: {
+          layout: { type: "tab-layout", tabs: ["rows"] },
+          panels: { rows: { table: name } },
+        },
       };
       document.body.append(panel);
       await panel.saveWorkspace();
-      const table = await (
-        await engine.mirror("/perspective")
-      ).open_table(name);
+      const table = await panel.viewer.getTable({ panel: "rows" });
       const result = {
         index: await table.get_index(),
         limit: await table.get_limit(),
@@ -72,30 +73,12 @@ test("a mirror becomes ready while source updates continue", async ({
 }) => {
   await page.goto("http://127.0.0.1:8016");
   await page.evaluate(async () => {
-    const engine = globalThis.__spadayPerspective;
-    const remote = await engine.client("/perspective");
+    const remote = await window.psp.server();
     const name = `streaming-mirror-${crypto.randomUUID()}`;
     const source = await remote.table([{ id: 1, value: 0 }], {
       name,
       index: "id",
     });
-    const originalOpen = remote.open_table.bind(remote);
-    remote.open_table = async (requested) => {
-      const table = await originalOpen(requested);
-      if (requested === name) {
-        const originalView = table.view.bind(table);
-        table.view = async (...args) => {
-          const view = await originalView(...args);
-          const originalArrow = view.to_arrow.bind(view);
-          view.to_arrow = async (...options) => {
-            await new Promise((resolve) => setTimeout(resolve, 30));
-            return originalArrow(...options);
-          };
-          return view;
-        };
-      }
-      return table;
-    };
     let stopped = false;
     let value = 0;
     const updates = (async () => {
@@ -120,7 +103,6 @@ test("a mirror becomes ready while source updates continue", async ({
       async cleanup() {
         stopped = true;
         await updates;
-        remote.open_table = originalOpen;
         panel.config = { ...panel.config, tables: [] };
         await panel.saveWorkspace();
         panel.remove();
@@ -154,8 +136,7 @@ for (const indexed of [true, false]) {
     test.setTimeout(120_000);
     await page.goto("http://127.0.0.1:8016");
     await page.evaluate(async (indexed) => {
-      const engine = globalThis.__spadayPerspective;
-      const remote = await engine.client("/perspective");
+      const remote = await window.psp.server();
       const name = `mirror-${crypto.randomUUID()}`;
       const source = await remote.table(
         [
@@ -189,9 +170,7 @@ for (const indexed of [true, false]) {
       });
       document.body.append(panel);
       await ready;
-      const local = await (
-        await engine.mirror("/perspective")
-      ).open_table(name);
+      const local = await panel.viewer.getTable({ panel: "rows" });
       const view = await local.view({ sort: [["id", "asc"]] });
       window.mirrorTest = { source, view, panel };
     }, indexed);
@@ -243,8 +222,7 @@ test("mirrors a composite-index table through updates, removal, replace and clea
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("http://127.0.0.1:8016");
   await page.evaluate(async () => {
-    const engine = globalThis.__spadayPerspective;
-    const remote = await engine.client("/perspective");
+    const remote = await window.psp.server();
     const name = `composite-${crypto.randomUUID()}`;
     const source = await remote.table(
       [
@@ -269,7 +247,7 @@ test("mirrors a composite-index table through updates, removal, replace and clea
     });
     document.body.append(panel);
     await ready;
-    const local = await (await engine.mirror("/perspective")).open_table(name);
+    const local = await panel.viewer.getTable({ panel: "rows" });
     const view = await local.view({
       sort: [
         ["id", "asc"],
@@ -325,8 +303,7 @@ test("a limited server table mirrors the same rows as the server view", async ({
   test.setTimeout(120_000);
   await page.goto("http://127.0.0.1:8016");
   await page.evaluate(async () => {
-    const engine = globalThis.__spadayPerspective;
-    const remote = await engine.client("/perspective");
+    const remote = await window.psp.server();
     const name = `limited-${crypto.randomUUID()}`;
     const source = await remote.table([{ id: 1 }, { id: 2 }], {
       name,
@@ -348,7 +325,7 @@ test("a limited server table mirrors the same rows as the server view", async ({
     });
     document.body.append(panel);
     await ready;
-    const local = await (await engine.mirror("/perspective")).open_table(name);
+    const local = await panel.viewer.getTable({ panel: "rows" });
     window.mirrorTest = {
       source,
       panel,
@@ -381,8 +358,7 @@ test("a limited server table mirrors the same rows as the server view", async ({
 async function setup(page) {
   await page.goto("http://127.0.0.1:8016");
   await page.evaluate(async () => {
-    const engine = globalThis.__spadayPerspective;
-    const remote = await engine.client("/perspective");
+    const remote = await window.psp.server();
     const names = ["a", "b"].map((key) => `${key}-${crypto.randomUUID()}`);
     const sources = [];
     for (const name of names)
@@ -396,7 +372,7 @@ async function setup(page) {
           },
         }),
       );
-    const mount = async (config) => {
+    const mount = async (config, client) => {
       const panel = document.createElement("perspective-panel");
       panel.style.cssText = "height:240px;width:600px";
       const ready = new Promise((resolve, reject) => {
@@ -407,6 +383,7 @@ async function setup(page) {
           { once: true },
         );
       });
+      if (client) await panel.load(client);
       panel.config = config;
       document.body.append(panel);
       await ready;
@@ -414,7 +391,7 @@ async function setup(page) {
     };
     const bound = async (panel, id) =>
       (await panel.viewer.getClient({ panel: id })).get_name();
-    window.mirrors = { engine, names, sources, mount, bound };
+    window.mirrors = { names, sources, mount, bound };
   });
 }
 
@@ -525,7 +502,6 @@ test("one table name mirrors from two servers into two workers", async ({
   await setup(page);
   const result = await page.evaluate(async () => {
     const {
-      engine,
       names: [name],
       mount,
       bound,
@@ -544,23 +520,16 @@ test("one table name mirrors from two servers into two workers", async ({
       tables,
       workspace,
     });
-    const workers = [
-      await engine.mirror("/perspective"),
-      await engine.mirror(second),
-    ];
+    const hosted = [];
+    for (const panel of [one, two]) {
+      const worker = await panel.viewer.getClient({ panel: "rows" });
+      hosted.push((await worker.get_hosted_table_names()).includes(name));
+    }
     return {
-      distinct: workers[0] !== workers[1],
-      names: workers.map((worker) => worker.get_name()),
-      hosted: await Promise.all(
-        workers.map(async (worker) =>
-          (await worker.get_hosted_table_names()).includes(name),
-        ),
-      ),
+      hosted,
       bound: [await bound(one, "rows"), await bound(two, "rows")],
     };
   });
-  expect(result.distinct).toBe(true);
-  expect(result.names).toEqual(["server-mirror", "second-mirror"]);
   expect(result.hosted).toEqual([true, true]);
   expect(result.bound).toEqual(["server-mirror", "second-mirror"]);
 });
@@ -570,32 +539,36 @@ test("a page table and a mirror of the same name coexist", async ({ page }) => {
   await setup(page);
   const result = await page.evaluate(async () => {
     const {
-      engine,
       names: [name],
       mount,
       bound,
     } = window.mirrors;
-    await (await engine.worker()).table([{ id: 9 }], { name });
-    const panel = await mount({
-      ws_url: "/perspective",
-      local: true,
-      tables: [{ name, architecture: "client-server" }],
-      workspace: {
-        layout: { type: "tab-layout", tabs: ["mirror", "own"] },
-        panels: {
-          mirror: { table: name, plugin: "Datagrid" },
-          own: { table: name, client: "local", plugin: "Datagrid" },
+    const worker = await window.psp.worker();
+    await worker.table([{ id: 9 }], { name });
+    const own = worker.get_name();
+    const panel = await mount(
+      {
+        ws_url: "/perspective",
+        tables: [{ name, architecture: "client-server" }],
+        workspace: {
+          layout: { type: "tab-layout", tabs: ["mirror", "own"] },
+          panels: {
+            mirror: { table: name, plugin: "Datagrid" },
+            own: { table: name, client: own, plugin: "Datagrid" },
+          },
         },
       },
-    });
+      worker,
+    );
     const size = async (id) =>
       (await panel.viewer.getTable({ panel: id })).size();
     return {
+      own,
       bound: [await bound(panel, "mirror"), await bound(panel, "own")],
       sizes: [await size("mirror"), await size("own")],
     };
   });
-  expect(result.bound).toEqual(["server-mirror", "local"]);
+  expect(result.bound).toEqual(["server-mirror", result.own]);
   expect(result.sizes).toEqual([2, 1]);
 });
 
@@ -649,16 +622,19 @@ test("a mirror inherits its column descriptions but not the table's", async ({
   await setup(page);
   const result = await page.evaluate(async () => {
     const {
-      engine,
       sources: [source],
       names: [name],
       mount,
     } = window.mirrors;
-    await mount({
+    const panel = await mount({
       ws_url: "/perspective",
       tables: [{ name, architecture: "client-server" }],
+      workspace: {
+        layout: { type: "tab-layout", tabs: ["rows"] },
+        panels: { rows: { table: name } },
+      },
     });
-    const mirror = await (await engine.mirror("/perspective")).open_table(name);
+    const mirror = await panel.viewer.getTable({ panel: "rows" });
     return [await source.metadata(), await mirror.metadata()];
   });
   expect(result[0]).toEqual({

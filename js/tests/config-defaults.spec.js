@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 test("defaults merge by scope, remove with null, and are shared across wrappers", async ({
   page,
@@ -94,10 +94,9 @@ test("defaults validate upstream, recover after errors, and are omitted from sav
       { number_format: { maximumFractionDigits: 4 } },
       { plugin: "Datagrid", type: "float" },
     );
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ price: 1.23456 }], { name: "defaults" });
     panel.config = {
-      local: true,
       workspace: {
         layout: { type: "tab-layout", tabs: ["grid"] },
         panels: {
@@ -114,6 +113,7 @@ test("defaults validate upstream, recover after errors, and are omitted from sav
     };
     panel.style.height = "400px";
     document.body.append(panel);
+    await panel.load(worker);
     const saved = await panel.saveWorkspace();
     const config = Object.values(saved.panels)[0];
     const defaults = await panel.getColumnConfigDefaults();

@@ -1,17 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 // `agentConfig`, `agentPrompt` and `agentReset` are the viewer's own; these check the panel hands
 // them through and re-dispatches `perspective-agent-tool`. The model is an in-page fake engine.
 async function mount(page) {
   await page.goto("/dist/index.html");
   await page.evaluate(async () => {
-    const client = await globalThis.__spadayPerspective.worker();
+    const client = await window.psp.worker();
     await client.table([{ id: 1, value: 10 }], { name: "agent", index: "id" });
     const panel = document.createElement("perspective-panel");
     panel.id = "agent-panel";
     panel.style.cssText = "display:block;width:700px;height:300px";
     panel.config = {
-      local: true,
       workspace: {
         layout: { type: "tab-layout", tabs: ["main"] },
         panels: { main: { table: "agent", plugin: "Datagrid" } },
@@ -22,7 +21,7 @@ async function mount(page) {
       window.tools.push(JSON.parse(event.detail).name),
     );
     document.body.append(panel);
-    await panel.saveWorkspace();
+    await panel.load(client);
     // each step is one model reply: a tool call or the final text
     window.engine = (script) => ({
       chat: {
@@ -114,15 +113,15 @@ test("an agent configured before the panel is connected answers once it is", asy
     });
     panel.config = document.querySelector("#agent-panel").config;
     document.body.append(panel);
-    await panel.saveWorkspace();
+    await panel.load(await window.psp.worker());
     return panel.agentPrompt("hello");
   });
   expect(answer).toBe("Connected.");
 });
 
-test("the agent docs bundle is served next to the viewer", async ({ page }) => {
+test("the agent docs bundle is served beside the bundle", async ({ page }) => {
   const response = await page.request.get(
-    "/dist/vendor/@perspective-dev/viewer/dist/docs/perspective-docs.json",
+    "/dist/cdn/perspective/perspective-docs.json",
   );
   expect(response.ok()).toBe(true);
   expect(typeof (await response.json())).toBe("object");

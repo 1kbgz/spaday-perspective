@@ -1,10 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 async function mount(page, count = 48) {
   await page.goto("/dist/index.html");
-  await page.waitForFunction(() => !!globalThis.__spadayPerspective);
   await page.evaluate(async (count) => {
-    const client = await globalThis.__spadayPerspective.worker();
+    const client = await window.psp.worker();
     await client.table(
       Array.from({ length: 200 }, (_, id) => ({ id, value: id * 2 })),
       { name: "rows" },
@@ -14,7 +13,6 @@ async function mount(page, count = 48) {
     panel.style.cssText = "width:1000px;height:500px";
     const names = Array.from({ length: count }, (_, i) => `panel-${i}`);
     panel.config = {
-      local: true,
       workspace: {
         layout: { type: "tab-layout", tabs: names, selected: 0 },
         panels: Object.fromEntries(
@@ -26,7 +24,7 @@ async function mount(page, count = 48) {
       },
     };
     document.body.append(panel);
-    await panel.saveWorkspace();
+    await panel.load(client);
   }, count);
 }
 
@@ -49,7 +47,6 @@ test("superseded queued workspaces are skipped, and the last is one restoreWorks
     }
     for (const selected of [1, 2, 3])
       panel.config = {
-        local: true,
         workspace: { ...base, layout: { ...base.layout, selected } },
       };
     const final = await panel.saveWorkspace();
@@ -80,7 +77,6 @@ test("an in-flight workspace finishes but queued intermediate workspaces are ski
     });
     window.workspaceBase = base;
     panel.config = {
-      local: true,
       workspace: { ...base, layout: { ...base.layout, selected: 1 } },
     };
   });
@@ -91,7 +87,6 @@ test("an in-flight workspace finishes but queued intermediate workspaces are ski
     const panel = document.querySelector("#workspaces");
     for (const selected of [0, 2])
       panel.config = {
-        local: true,
         workspace: {
           ...window.workspaceBase,
           layout: { ...window.workspaceBase.layout, selected },
@@ -121,7 +116,7 @@ test("restoring a saved workspace resets live edits", async ({ page }) => {
       { panel: "panel-1" },
     );
     const edited = await panel.saveWorkspace();
-    panel.config = { local: true, workspace: original };
+    panel.config = { workspace: original };
     return { edited, original, saved: await panel.saveWorkspace() };
   });
   expect(result.edited).not.toEqual(result.original);

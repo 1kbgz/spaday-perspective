@@ -46,6 +46,7 @@ _REMOVED = {
     "channels": "configure each panel in config.workspace.panels",
     "restore_selected_tabs_only": "config.workspace names the panels to open",
     "single_tab": "config.workspace names the panels to open",
+    "local": "leave ws_url out and call load(client) on the panel, with a worker from the bundle's `perspective`",
 }
 
 
@@ -89,15 +90,12 @@ def validate_config(config):
     for key, instead in _REMOVED.items():
         if key in config:
             raise ValueError(f"config.{key}: was removed; {instead}")
-    for key in ("local", "wait_for_table"):
-        if key in config:
-            _check(config[key], "boolean", f"config.{key}")
+    if "wait_for_table" in config:
+        _check(config["wait_for_table"], "boolean", "config.wait_for_table")
     if config.get("ws_url") is not None:
         _check(config["ws_url"], "string", "config.ws_url")
     if config.get("ws_name") is not None:
         _check(config["ws_name"], "string", "config.ws_name")
-        if config["ws_name"] == "local":
-            raise ValueError("config.ws_name: local is the page's own worker")
     if "default_architecture" in config and config["default_architecture"] not in ("server", "client-server"):
         raise ValueError("config.default_architecture: expected server or client-server")
     if "tables" in config:

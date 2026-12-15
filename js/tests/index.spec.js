@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 test("registers a Perspective viewer without connecting eagerly", async ({
   page,
@@ -13,20 +13,17 @@ test("registers a Perspective viewer without connecting eagerly", async ({
   ).toBeAttached();
 });
 
-test("loads named tables from the shared in-browser worker", async ({
-  page,
-}) => {
+test("loads named tables from a worker the page made", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/dist/index.html");
   const size = await page.evaluate(async () => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ symbol: "NVDA", price: 181.46 }], {
       name: "browser-trades",
     });
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:600px;height:300px";
     panel.config = {
-      local: true,
       workspace: {
         layout: { type: "tab-layout", tabs: ["browser"] },
         panels: {
@@ -39,10 +36,7 @@ test("loads named tables from the shared in-browser worker", async ({
       },
     };
     document.body.appendChild(panel);
-    await new Promise((resolve, reject) => {
-      panel.addEventListener("perspective-ready", resolve, { once: true });
-      panel.addEventListener("perspective-error", reject, { once: true });
-    });
+    await panel.load(worker);
     return (await panel.viewer.getTable({ wait: false })).size();
   });
 
@@ -53,8 +47,8 @@ test("loads named tables from the shared in-browser worker", async ({
 test("the panel is defined only once the viewer is, and takes over earlier properties", async ({
   page,
 }) => {
-  // hold the viewer's module back so the page mounts and calls well before it arrives
-  await page.route("**/perspective-viewer.js", async (route) => {
+  // hold the viewer's binary back so the page mounts and calls well before it arrives
+  await page.route("**/perspective-viewer.wasm", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     await route.continue();
   });
@@ -63,7 +57,7 @@ test("the panel is defined only once the viewer is, and takes over earlier prope
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:600px;height:300px";
     panel.throttle = 250;
-    panel.config = { local: true };
+    panel.config = { tables: ["early"] };
     document.body.append(panel);
     const before = {
       panel: !!customElements.get("perspective-panel"),
@@ -72,7 +66,6 @@ test("the panel is defined only once the viewer is, and takes over earlier prope
     await customElements.whenDefined("perspective-panel");
     return {
       before,
-      viewer: !!customElements.get("perspective-viewer"),
       inner: typeof panel.viewer.setCommandSchema,
       throttle: panel.throttle,
       config: panel.config,
@@ -81,10 +74,9 @@ test("the panel is defined only once the viewer is, and takes over earlier prope
   });
   expect(result).toEqual({
     before: { panel: false, method: "undefined" },
-    viewer: true,
     inner: "function",
     throttle: 250,
-    config: expect.objectContaining({ local: true }),
+    config: { tables: ["early"] },
     own: [],
   });
 });
@@ -96,7 +88,6 @@ test("wait_for_table leaves a panel pending until its table is created", async (
   await page.goto("/dist/index.html");
   const r = await page.evaluate(async () => {
     const config = (name, wait_for_table) => ({
-      local: true,
       wait_for_table,
       workspace: {
         layout: { type: "tab-layout", tabs: ["late"] },
@@ -119,11 +110,13 @@ test("wait_for_table leaves a panel pending until its table is created", async (
         });
       });
       document.body.appendChild(panel);
+      window.psp.worker().then((worker) => panel.load(worker).catch(() => {}));
       return settled;
     };
+    await window.psp.worker();
     const strict = await mount("strict", config("never-created", false));
     const waited = await mount("waited", config("late-trades", true));
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ symbol: "NVDA" }], { name: "late-trades" });
     return { strict, waited };
   });
@@ -399,70 +392,6 @@ test("fires perspective-ready once and perspective-error on failure", async ({
   expect(r.error).toBeGreaterThanOrEqual(1);
 });
 
-test("survives another bundle registering shared engines first", async ({
-  page,
-}) => {
-  await page.goto("http://127.0.0.1:8015");
-  const r = await page.evaluate(async () => {
-    // Pre-register the shared engines, including on browsers without scoped registries.
-    // The iframe uses the page's import map for Perspective's own imports.
-    const rig = document.createElement("iframe");
-    rig.srcdoc = document.querySelector('script[type="importmap"]').outerHTML;
-    await new Promise((resolve) => {
-      rig.onload = resolve;
-      document.body.appendChild(rig);
-    });
-    const win = rig.contentWindow;
-    const errors = [];
-    win.addEventListener("error", (e) => errors.push(String(e.message)));
-    win.addEventListener("unhandledrejection", (e) =>
-      errors.push(String(e.reason)),
-    );
-    for (const tag of [
-      "regular-layout",
-      "regular-layout-frame",
-      "regular-layout-tab",
-      "regular-table",
-    ]) {
-      win.customElements.define(tag, class extends win.HTMLElement {});
-    }
-    let imported = true;
-    try {
-      await win.eval(
-        `import("${location.origin}/components/perspective/cdn/index.js")`,
-      );
-    } catch (error) {
-      imported = false;
-      errors.push(String(error));
-    }
-    // the viewer and its plugins load after the bundle itself, and the guard stays up until they have
-    const restored = () =>
-      String(win.customElements.define).includes("native code");
-    const deadline = Date.now() + 30_000;
-    while (!restored() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    // the panel is defined last, once the viewer it wraps is
-    const panelDefined = await Promise.race([
-      win.customElements.whenDefined("perspective-panel").then(() => true),
-      new Promise((resolve) => setTimeout(() => resolve(false), 30_000)),
-    ]);
-    return {
-      imported,
-      panelDefined,
-      viewerDefined: !!win.customElements.get("perspective-viewer"),
-      defineRestored: restored(),
-      errors,
-    };
-  });
-  expect(r.errors).toEqual([]);
-  expect(r.imported).toBe(true); // the bundle no longer dies on duplicate defines
-  expect(r.panelDefined).toBe(true); // defined once the viewer is, despite the rivals
-  expect(r.viewerDefined).toBe(true); // and the engine's own modules survived the rivals too
-  expect(r.defineRestored).toBe(true); // the guard did not leak past the upstream modules
-  expect(r.errors).toEqual([]);
-});
-
 test("two panels on one server share a single websocket connection", async ({
   page,
 }) => {
@@ -494,48 +423,6 @@ test("two panels on one server share a single websocket connection", async ({
   expect(sockets.filter((url) => url.includes("/perspective"))).toHaveLength(1);
 });
 
-test("lends the same client and worker the panel itself uses", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await page.goto("/dist/index.html");
-  const r = await page.evaluate(async () => {
-    const url = "ws://127.0.0.1:8015/perspective";
-    const lent = await globalThis.__spadayPerspective.client(url);
-    const again = await globalThis.__spadayPerspective.client(url);
-    const worker = await globalThis.__spadayPerspective.worker();
-    const workerAgain = await globalThis.__spadayPerspective.worker();
-
-    // a panel connecting to the same server must reuse that client, not open a second one
-    const panel = document.createElement("perspective-panel");
-    panel.style.cssText = "display:block;width:400px;height:200px";
-    panel.config = { ws_url: url, tables: ["trades"] };
-    document.body.appendChild(panel);
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    const afterPanel = await globalThis.__spadayPerspective.client(url);
-    const mirror = await globalThis.__spadayPerspective.mirror(url);
-
-    return {
-      sameClient: lent === again,
-      sameWorker: worker === workerAgain,
-      sameMirror: mirror === (await globalThis.__spadayPerspective.mirror(url)),
-      names: [lent.get_name(), mirror.get_name(), worker.get_name()],
-      panelSharesIt: lent === afterPanel,
-      version: globalThis.__spadayPerspective.version,
-      // the borrower can actually use it
-      tables: await lent.get_hosted_table_names(),
-    };
-  });
-  expect(r.sameClient).toBe(true);
-  expect(r.sameWorker).toBe(true);
-  expect(r.sameMirror).toBe(true);
-  // a panel config's `client` names one of these
-  expect(r.names).toEqual(["server", "server-mirror", "local"]);
-  expect(r.panelSharesIt).toBe(true);
-  expect(r.version).toMatch(/^\d+\.\d+\.\d+/);
-  expect(r.tables).toContain("trades");
-});
-
 test("a second server on the page needs its own ws_name", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("http://127.0.0.1:8015");
@@ -557,21 +444,26 @@ test("a second server on the page needs its own ws_name", async ({ page }) => {
           { once: true },
         );
       });
-      panel.config = { ws_url: second, tables: ["trades"], ...config };
+      panel.config = {
+        ws_url: second,
+        workspace: {
+          layout: { type: "tab-layout", tabs: ["trades"] },
+          panels: { trades: { table: "trades" } },
+        },
+        ...config,
+      };
       document.body.appendChild(panel);
       return settled;
     };
     const unnamed = await mount({});
     const named = await mount({ ws_name: "second" });
-    const engine = globalThis.__spadayPerspective;
-    return {
-      unnamed,
-      named,
-      names: [
-        (await engine.client("/perspective")).get_name(),
-        (await engine.client(second)).get_name(),
-      ],
-    };
+    const names = [];
+    for (const panel of [
+      document.querySelector("#market-grid"),
+      document.body.lastElementChild,
+    ])
+      names.push((await panel.viewer.getClient()).get_name());
+    return { unnamed, named, names };
   });
   expect(r.unnamed).toContain(
     'config.ws_name: "server" is already the client for ws://127.0.0.1:8015/perspective',
@@ -585,16 +477,17 @@ test("toggleWorkspaceConfig passes through and its event re-dispatches from the 
 }) => {
   await page.goto("/dist/index.html");
   const r = await page.evaluate(async () => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ id: 1 }], { name: "drawer" });
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:600px;height:300px";
-    panel.config = { local: true };
+    panel.config = {};
     const ready = new Promise((resolve, reject) => {
       panel.addEventListener("perspective-ready", resolve, { once: true });
       panel.addEventListener("perspective-error", reject, { once: true });
     });
     document.body.append(panel);
+    await panel.load(worker);
     await ready;
     const seen = [];
     // the viewer's event does not bubble; the document hears only the panel's copy
@@ -612,53 +505,17 @@ test("toggleWorkspaceConfig passes through and its event re-dispatches from the 
   ]);
 });
 
-test("starts no engine until something asks for one", async ({ page }) => {
-  // a page using only the borrower must not pay for an engine it never touches, and neither must a
-  // page that only loads the bundle
-  const sockets = [];
-  page.on("websocket", (ws) => sockets.push(ws.url()));
-  await page.goto("/dist/index.html");
-  const exposed = await page.evaluate(
-    () => typeof globalThis.__spadayPerspective?.client === "function",
-  );
-  expect(exposed).toBe(true);
-  expect(sockets.filter((url) => url.includes("/perspective"))).toHaveLength(0);
-});
-
-test("warns, naming what it serves, when another copy registered its elements first", async ({
-  page,
-}) => {
-  // the page keeps the first registration, so the loser says which elements are not its own
-  const warnings = [];
-  page.on("console", (message) => {
-    if (message.type() === "warning") warnings.push(message.text());
-  });
-  await page.addInitScript(() => {
-    customElements.define("perspective-viewer", class extends HTMLElement {});
-  });
-  await page.goto("/dist/index.html");
-  await expect
-    .poll(() => warnings.find((text) => text.includes("<perspective-viewer>")))
-    .toMatch(/ \d+\.\d+\.\d+\S*: another copy on the page already registered /);
-  expect(
-    warnings.find((text) => text.includes("<perspective-viewer>")),
-  ).toContain("@perspective-dev/client ");
-});
-
 test("a stored workspace with unknown keys is rejected by the config setter", async ({
   page,
 }) => {
   await page.goto("/dist/index.html");
-  await page.waitForFunction(() => !!globalThis.__spadayPerspective);
   const result = await page.evaluate(async () => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ id: 1 }], { name: "unknown-keys" });
     const panel = document.createElement("perspective-panel");
-    panel.config = { local: true };
+    panel.config = {};
     document.body.append(panel);
-    await new Promise((resolve) =>
-      panel.addEventListener("perspective-ready", resolve, { once: true }),
-    );
+    await panel.load(worker);
     const errors = [];
     panel.addEventListener("perspective-error", (event) =>
       errors.push(String(event.detail)),
@@ -666,7 +523,6 @@ test("a stored workspace with unknown keys is rejected by the config setter", as
     let rejected;
     try {
       panel.config = {
-        local: true,
         workspace: {
           layout: { type: "tab-layout", tabs: ["main"] },
           panels: { main: { table: "unknown-keys", bogus: true } },
@@ -684,7 +540,7 @@ test("a stored workspace with unknown keys is rejected by the config setter", as
   );
   expect(result.rejected).toContain("Unknown config keys");
   expect(result.errors).toEqual([]);
-  expect(result.config).toEqual({ local: true });
+  expect(result.config).toEqual({});
 });
 
 test("config.workspace.active is the open sidebar, and a workspace without it closes the sidebar", async ({
@@ -692,7 +548,7 @@ test("config.workspace.active is the open sidebar, and a workspace without it cl
 }) => {
   await page.goto("/dist/index.html");
   const result = await page.evaluate(async () => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ id: 1 }], { name: "sidebar" });
     const workspace = {
       layout: { type: "tab-layout", tabs: ["a", "b"] },
@@ -702,11 +558,12 @@ test("config.workspace.active is the open sidebar, and a workspace without it cl
     panel.style.cssText = "display:block;width:900px;height:300px";
     const states = [];
     const apply = async (workspace) => {
-      panel.config = { local: true, workspace };
+      panel.config = { workspace };
       const saved = await panel.saveWorkspace();
       states.push([saved.active, panel.viewer.hasAttribute("settings")]);
     };
     document.body.append(panel);
+    await panel.load(worker);
     await apply(workspace);
     await apply({ ...workspace, active: "b" });
     await apply(workspace);

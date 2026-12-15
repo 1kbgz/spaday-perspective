@@ -1,10 +1,10 @@
-import perspective from "@perspective-dev/client";
 import type { Validator } from "@perspective-dev/client";
 import type {
   WorkspaceConfig,
   WorkspaceConfigUpdate,
 } from "@perspective-dev/viewer";
 import { errorMessage } from "./config.js";
+import { perspective } from "./perspective.js";
 
 /** What `config.workspace` and `restoreWorkspace()` take. */
 export type Workspace = WorkspaceConfigUpdate;

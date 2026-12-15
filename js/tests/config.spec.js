@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const cases = JSON.parse(
@@ -11,14 +11,7 @@ test("browser configuration validation agrees with Python fixtures", async ({
 }) => {
   await page.goto("/dist/index.html");
   const result = await page.evaluate(async ({ valid, invalid }) => {
-    // the setter checks schemas once the bundle has Perspective's validator, which any
-    // panel's `perspective-ready` follows
-    const probe = document.createElement("perspective-panel");
-    probe.config = { local: true };
-    document.body.append(probe);
-    await new Promise((resolve) =>
-      probe.addEventListener("perspective-ready", resolve, { once: true }),
-    );
+    await customElements.whenDefined("perspective-panel");
     const panel = document.createElement("perspective-panel");
     const accepted = valid.map((config) => {
       panel.config = config;
@@ -81,11 +74,12 @@ test("plugin settings are reported by the viewer when applied", async ({
 }) => {
   await page.goto("/dist/index.html");
   const result = await page.evaluate(async () => {
-    const worker = await globalThis.__spadayPerspective.worker();
+    const worker = await window.psp.worker();
     await worker.table([{ symbol: "NVDA", price: 181 }], { name: "quotes" });
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:800px;height:400px";
     document.body.append(panel);
+    await panel.load(worker);
     const errors = [];
     panel.addEventListener("perspective-error", (event) =>
       errors.push(String(event.detail)),
@@ -93,7 +87,6 @@ test("plugin settings are reported by the viewer when applied", async ({
     const apply = async (plugin_config, plugin = "Datagrid") => {
       errors.length = 0;
       panel.config = {
-        local: true,
         workspace: {
           layout: { type: "tab-layout", tabs: ["grid"] },
           panels: { grid: { table: "quotes", plugin, plugin_config } },
