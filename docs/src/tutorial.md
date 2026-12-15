@@ -5,7 +5,7 @@ In this tutorial, you will serve a named Perspective table and display it in a s
 ## Install the packages
 
 ```bash
-pip install "spaday[examples]" spaday-perspective "perspective-python>=4.5,<4.6"
+pip install "spaday[examples]" spaday-perspective
 ```
 
 ## Create the server and table
@@ -61,10 +61,8 @@ layout = {
 panel = PerspectiveViewer(
     config={
         "ws_url": "/perspective",
-        "tables": ["trades"],
         "workspace": layout,
     },
-    theme="light",
     style="height: 32rem",
 )
 

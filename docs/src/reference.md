@@ -3,17 +3,26 @@
 ## `PerspectiveViewer`
 
 Tag: `<perspective-panel>`. `PerspectiveViewer` aliases the existing validated `PerspectivePanel`
-class; both imports serialize to the same tag. The wrapper manages a multi-panel workspace.
+class; both imports serialize to the same tag. The wrapper connects Perspective's multi-panel
+`<perspective-viewer>` to a server and restores a workspace into it; everything after that is
+Perspective's own.
+
+| State                                                                                | Where it lives                                               | Changing it while running                                                                     |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| The workspace: layout, theme, open sidebar, global filters, masters, and every panel | `config.workspace`                                           | `restoreWorkspace(update)`                                                                    |
+| One panel                                                                            | `config.workspace.panels[id]`                                | `restore(update, {"panel": id})`, `addPanel(config)`, `removePanel(id)`, `setActivePanel(id)` |
+| Light or dark                                                                        | The page's CSS `color-scheme`                                | Change the CSS; see [Themes](#themes)                                                         |
+| Viewer options that a workspace does not save                                        | `themes`, `autosize`, `autopause`, `throttle`, `copy_method` | Set the property                                                                              |
+| Server connection and mirrored tables                                                | The other `config` keys                                      | Set `config`                                                                                  |
+| Tables held in the browser                                                           | A worker the page creates                                    | `load(client)`; see [Tables held in the browser](#tables-held-in-the-browser)                 |
 
 | Prop          | Type        | Description                                                                                            |
 | ------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
-| `config`      | mapping     | Connection, table names, and workspace layout.                                                         |
-| `theme`       | `str`       | `light`, `dark`, or a Perspective theme name.                                                          |
-| `themes`      | `list[str]` | Theme names offered by the status-bar picker (same shorthands accepted).                               |
+| `config`      | mapping     | Connection, tables, and the workspace. See [Configuration](#configuration).                            |
+| `themes`      | `list[str]` | Perspective theme names offered by the status-bar picker. See [Themes](#themes).                       |
 | `autosize`    | `bool`      | Auto-size mode (on by default).                                                                        |
 | `autopause`   | `bool`      | Pause rendering while not visible (on by default).                                                     |
 | `throttle`    | `int`       | Render throttle in milliseconds; unset restores adaptive throttling.                                   |
-| `settings`    | `bool`      | Whether the settings sidebar is open.                                                                  |
 | `copy_method` | `str`       | The `ExportMethod` Ctrl+C / Cmd+C in a grid copies with; `plugin` by default. See [Methods](#methods). |
 
 ```{eval-rst}
@@ -23,10 +32,10 @@ class; both imports serialize to the same tag. The wrapper manages a multi-panel
 
 ## Configuration defaults
 
-The following are the viewer's static configuration-default methods, passed through with their
+The following are the viewer's static configuration-default methods, forwarded with their
 arguments unchanged. They are instance methods here so that `Invoke` can reach them, and they
-return promises: each waits for Perspective initialization and runs through the panel's lifecycle
-queue, so a `Sequence` can order a setter before a config.
+return promises: each runs through the panel's queue, so a `Sequence` can order a setter before a
+config.
 
 | Method                                        | Arguments                                    | Result                                       |
 | --------------------------------------------- | -------------------------------------------- | -------------------------------------------- |
@@ -47,55 +56,73 @@ Each setter merges values for the same options. A `null` value removes a key at 
 precedence and format merging. See its [configuration defaults reference](https://perspective-dev.github.io/guide/how_to/javascript/config_defaults.html).
 
 `find` and `openFind` are not wrapper APIs. The market-monitor example implements its Find dialog
-with Python components and the general `showTable` method.
+with Python components and the viewer's `restore` method.
 
-## Terminology and compatibility
+## Migrating from 0.12
 
-A **table** holds data. A **view** defines a query over a table. A **panel** displays a view in a
-workspace. A **workspace** contains the layout tree and panel configurations.
+0.13 keeps one home for state, `config.workspace`, and one set of methods, Perspective's. A removed
+property, config key or method fails with an error that names its replacement, in Python where Python
+can see it and in the browser otherwise.
 
-The following legacy names remain supported:
+| Removed                                                                                   | Use instead                                                                                                          |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `theme` property, its `light` / `dark` shorthands, `THEMES`, `Theme.LIGHT` / `Theme.DARK` | The page's CSS `color-scheme`. A named theme goes in `config.workspace.theme` or `config.workspace.panels[id].theme` |
+| `settings` property                                                                       | `config.workspace.active` at load, `toggleConfig()` afterwards                                                       |
+| `config.layout`                                                                           | `config.workspace`                                                                                                   |
+| `config.panel_defaults`, `config.channels`                                                | `config.workspace.panels[id]`                                                                                        |
+| `config.restore_selected_tabs_only`, `config.single_tab`                                  | Nothing; `config.workspace` names the panels to open                                                                 |
+| `config.local`                                                                            | Leave `ws_url` out and call `load(client)`                                                                           |
+| `openTablePanel(name)`, `openChannel(name)`                                               | `addPanel(config)`                                                                                                   |
+| `closeTablePanels(name)`, `closeChannel(name)`                                            | `removePanel(id)`                                                                                                    |
+| `showTable(name, {filter})`                                                               | `restore({filter}, {panel: id})`, and `setActivePanel(id)` to point the sidebar at it                                |
+| `restorePanel(id, config)`                                                                | `restore(config, {panel: id})`                                                                                       |
+| `saveClean()`, `savePortableWorkspace()`                                                  | `saveWorkspace()`                                                                                                    |
+| `save()` returning the whole workspace                                                    | `saveWorkspace()`. `save()` is now Perspective's: one panel                                                          |
+| The page's import map for `@perspective-dev/*`, `globalThis.__spadayPerspective`          | A copy of Perspective of your own; see [`package`](#package)                                                         |
 
-| Canonical name                      | Compatibility name   |
-| ----------------------------------- | -------------------- |
-| `PerspectiveViewer`                 | `PerspectivePanel`   |
-| `config.workspace`                  | `config.layout`      |
-| `config.panel_defaults`             | `config.channels`    |
-| `config.restore_selected_tabs_only` | `config.single_tab`  |
-| `openTablePanel(name)`              | `openChannel(name)`  |
-| `closeTablePanels(name)`            | `closeChannel(name)` |
-| `saveWorkspace()`                   | `save()`             |
-| `savePortableWorkspace()`           | `saveClean()`        |
+Some behavior changes with them:
 
-Supplying both config names requires structurally equal values; conflicting values raise an error.
-The config getter preserves the supplied keys. Workspace JSON strings are accepted; when supplying
-both workspace aliases, their values must use the same representation.
+- Panels are addressed by id, not by table name. `addPanel` resolves to the id it generated.
+- Closing a panel forgets it. To reopen it, add a panel with the settings wanted.
+- Setting a filter replaces the panel's whole filter; `showTable` merged it by column.
+- A panel's own theme is kept. The application's theme used to overwrite it.
+- `config.tables` matters only for mirrored tables. The viewer lists whatever the server hosts.
+- `<perspective-viewer>` is not defined on the page, so `document.createElement("perspective-viewer")`
+  in application code makes an inert element. Use the panel's `viewer`.
+- The agent's `perspective-docs.json` moved; see [Methods](#methods).
 
-Canonical save methods write the wrapper extension `retained_panel_configs_by_table`. Legacy save
-methods keep writing `closed_channels`; restores accept either key and reject conflicting mappings.
-Both mappings store one last panel configuration per table, only for tables without open panels.
-The wrapper removes this metadata before calling native `restoreWorkspace()`. Panel IDs are opaque;
-existing `channel:` prefixes remain valid.
-
-These methods are wrapper conveniences. Native `viewer.save()` saves an individual panel;
-`viewer.saveWorkspace()` saves the workspace. Native `addPanel`/`removePanel` operate on panel IDs,
-while `closeTablePanels` removes every panel for a table, including master panels.
+Workspaces saved by earlier releases still restore. Those releases wrote the application's theme onto
+every panel, so a saved workspace that is uniformly `Pro Light` or `Pro Dark` loses those themes and
+follows the page instead; one that mixes themes keeps them. `retained_panel_configs_by_table` and
+`closed_channels`, the memory of closed panels, are dropped with a warning.
 
 ## Configuration
 
-| Key                          | Type    | Description                                                                                                                                                                                                                  |
-| ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ws_url`                     | `str`   | Perspective websocket URL; relative URLs use the current host.                                                                                                                                                               |
-| `ws_name`                    | `str`   | Name of the websocket client, `server` by default. A panel config's `client` refers to it, and a second `ws_url` on the page needs its own.                                                                                  |
-| `local`                      | `bool`  | Load the page's own in-browser Perspective worker, the client `local`, for tables the page creates.                                                                                                                          |
-| `tables`                     | `list`  | Table names (`str`), or `{name, architecture, index, limit}` mappings for per-table architecture.                                                                                                                            |
-| `default_architecture`       | `str`   | `server` (default) or `client-server`, applied to `tables` entries without their own `architecture`.                                                                                                                         |
-| `workspace`                  | mapping | Workspace config accepted by `<perspective-viewer>.restoreWorkspace()`, plus optional `retained_panel_configs_by_table`.                                                                                                     |
-| `wait_for_table`             | `bool`  | Leave a panel whose `table` no loaded client hosts yet empty and pending until it is created, instead of erroring (the default).                                                                                             |
-| `panel_defaults`             | mapping | Table name to default panel configuration, such as `{"trades": {"title": "Trades", "columns": ["price"]}}`. Supplies the table picker and default configs; declared tables also support `openTablePanel`/`closeTablePanels`. |
-| `restore_selected_tabs_only` | `bool`  | Keep only the selected tab in each stack before restoring it. Hidden configured tables retain their settings for reopening. Default `False`.                                                                                 |
+| Key                    | Type             | Description                                                                                                                                 |
+| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ws_url`               | `str`            | Perspective websocket URL; relative URLs use the current host. Without it the panel waits for `load(client)`.                               |
+| `ws_name`              | `str`            | Name of the websocket client, `server` by default. A panel config's `client` refers to it, and a second `ws_url` on the page needs its own. |
+| `tables`               | `list`           | The tables to mirror, as `{name, architecture, index, limit}` mappings, or names (`str`) that take `default_architecture`.                  |
+| `default_architecture` | `str`            | `server` (default) or `client-server`, applied to `tables` entries without their own `architecture`.                                        |
+| `workspace`            | mapping or `str` | Perspective's workspace config, as `saveWorkspace()` returns it and `restoreWorkspace()` accepts it, or the same as a JSON string.          |
+| `wait_for_table`       | `bool`           | Leave a panel whose `table` no loaded client hosts yet empty and pending until it is created, instead of erroring (the default).            |
 
-Changing `ws_url` opens a new client connection. Changing the serialized `workspace` restores the viewer's panels.
+A **table** holds data. A **view** defines a query over a table. A **panel** displays a view in a
+workspace. A **workspace** contains the layout tree and the panels, keyed by id:
+
+```python
+workspace = {
+    "layout": {"type": "tab-layout", "tabs": ["blotter", "by_symbol"], "selected": 0},
+    "active": "blotter",  # the panel whose settings sidebar is open; leave out for a closed sidebar
+    "panels": {
+        "blotter": {"table": "trades", "columns": ["symbol", "price"]},
+        "by_symbol": {"table": "trades", "plugin": "Y Bar", "group_by": ["symbol"], "columns": ["price"]},
+    },
+}
+```
+
+Changing `ws_url` opens a new client connection. Assigning a different `workspace` restores the whole
+of it with one `restoreWorkspace()` call, resetting what the user changed.
 The wrapper queues asynchronous changes in assignment order.
 
 For a `client-server` mirror, omitted `index` and `limit` options are inherited from the source table.
@@ -107,31 +134,27 @@ source table is indexed. Composite indexes are supported.
 The public `spaday_perspective.PerspectiveViewer` validates literal configuration when serialized
 with `to_node()` (including through `serve()` or a widget). This includes `.prop("config", ...)`
 updates. `validate_config(config)` performs the same check explicitly and raises `ValueError`
-with a path such as `config.layout` or `config.panel_defaults.trades`. Browser property setters
+with a path such as `config.tables[0].name`. Browser property setters
 validate reactive config updates before accepting them. Computed expressions are checked when
 their result reaches the browser, not while authoring the expression.
 
-The wrapper checks its own settings: flags, table descriptors, and the aliases. Perspective's
-`migrate` checks the layout and each configured panel (`panel_defaults`, retained configurations)
-against its schema ahead of time, naming the offending value by JSON pointer, such as
-`` config.layout: migrated config is invalid at `/panels/grid`: … ``. Information a layout upgrade
+The wrapper checks its own settings: flags, table descriptors, and keys that earlier releases had.
+Perspective's `migrate` checks the workspace against its schema ahead of time, naming the offending
+value by JSON pointer, such as
+`` config.workspace: migrated config is invalid at `/panels/grid`: … ``. Information an upgrade
 would drop is rejected the same way. Plugin settings, theme names, and table and column names are
-the viewer's to check when the layout is applied; it reports through `perspective-error`, for
+the viewer's to check when the workspace is applied; it reports through `perspective-error`, for
 example `` Invalid `plugin_config.edit_mode`: … ``. The Python enums below are checked against the
 installed Datagrid's declarations.
 
-In the browser, the schema check needs Perspective's `migrate` binary, which the bundle loads
-alongside the viewer. A layout assigned before it arrives is checked when it is applied and
-reported through `perspective-error`; from then on `config` throws `TypeError` as it does for the
-wrapper's own settings. Any panel's `perspective-ready` follows that load.
 Without `perspective-python` installed, as in the Pyodide example, the Python check passes
-layouts through to the browser.
+workspaces through to the browser.
 
 Python string enums are exported for configuration:
 
 - `EditMode`: `EDIT`, `READ_ONLY`, `SELECT_ROW`, `SELECT_COLUMN`, `SELECT_REGION`, `SELECT_ROW_TREE`.
 - `Alignment`: `TOP_LEFT`, `TOP`, `TOP_RIGHT`, `LEFT`, `CENTER`, `RIGHT`, `BOTTOM_LEFT`, `BOTTOM`, `BOTTOM_RIGHT`.
-- `Theme`: `LIGHT`, `DARK`, `PRO_LIGHT`, `PRO_DARK`.
+- `Theme`: `PRO`, `PRO_LIGHT`, `PRO_DARK`.
 
 Enum members serialize to Perspective's string values. Plain strings remain accepted.
 Application-defined theme names remain valid. The scroll setting is `plugin_config.scroll_lock`, a
@@ -140,24 +163,59 @@ boolean, not an enum.
 Perspective 4 workspace envelopes (`viewers`, `detail`, `master`) are migrated before restoration.
 Migration preserves panel configuration, selected tabs, master panels, and split proportions. Missing
 or empty split sizes use equal shares; a missing master/detail split uses 25/75. Version 5 layouts are
-unchanged by migration, which keeps the wrapper's `retained_panel_configs_by_table` and
-`closed_channels` and checks the result against Perspective's schema.
+unchanged by migration, which checks the result against Perspective's schema.
 
 `spaday_perspective.migrate_layout(layout)` accepts a mapping or JSON string and returns the same
 representation without modifying the input. Existing v5 layouts and invalid JSON strings pass
 through unchanged. The browser bundle exports the mapping-only equivalent, `migrateLayout(layout)`,
 which returns a promise.
 
-The application theme overrides the saved workspace interface theme and all panel themes,
-including master panels. Changing `theme` updates the interface and inactive tabs too.
-Input layouts are copied before preparation. Restoring a saved layout does not require a second
-theme restore.
+## Themes
 
-Changing `restore_selected_tabs_only` with an unchanged layout applies to the current workspace,
-preserving user edits. Turning `restore_selected_tabs_only` off permits additional tabs; it does not reopen closed
-panels. Replacing `workspace` starts a new workspace and replaces its retained panel configurations.
+Perspective's default theme, `Pro`, is both light and dark. It follows the CSS `color-scheme` where the
+panel is on the page:
 
-`local=True` expects named tables to be created through `globalThis.__spadayPerspective.worker()` before the panel loads. It is intended for browser-only hosts such as the bundled Pyodide example; normal Python deployments should keep bulk data on Perspective's websocket.
+```css
+:root { color-scheme: light dark; } /* follow the operating system */
+.dashboard.dark { color-scheme: dark; }
+```
+
+A page that declares none is light. spaday's page modes need no CSS of yours: `wa-dark` and `wa-light`
+classes set it, on the root or any ancestor.
+
+A chart or grid keeps the colors it was drawn with until it is restyled. The panel does that when a
+class on the page changes its `color-scheme`, and when the operating system switches. After changing it
+any other way, such as through an inline style, call `restyleElement()`.
+
+To pin a theme instead, name it in the workspace: `config.workspace.theme` for the viewer and every
+panel without a theme of its own, and `config.workspace.panels[id].theme` for one panel. Neither then
+follows the page. Both are part of a saved workspace and absent from it when unset. An application's
+own theme is selected the same way once the page carries its CSS.
+
+`themes` lists the names in the status-bar picker. Include `Pro`: the viewer shows the first theme
+listed when the workspace names none. A map chart's tiles are its `plugin_config.map_tile_provider`
+and follow neither the theme nor the page.
+
+## Tables held in the browser
+
+A config without `ws_url` connects to nothing. The page creates its own worker with `perspective`,
+Perspective's client module, exported from the bundle, and hands it to the panel:
+
+```html
+<script type="module">
+  import { perspective } from "/components/perspective/cdn/index.js";
+  const worker = await perspective.worker();
+  await worker.table([{ symbol: "NVDA", price: 181.46 }], { name: "trades" });
+  await customElements.whenDefined("perspective-panel");
+  await document.querySelector("perspective-panel").load(worker);
+</script>
+```
+
+`load(client)` restores `config.workspace`, whether it was set before or is set later, and resolves once
+that is drawn. Panels given the same client share it. A panel that also has a `ws_url` shows tables of
+both; a panel config's `client` names one when they host the same table. Python cannot send a client, so
+this is for page scripts and browser-only hosts such as the bundled Pyodide example; normal Python
+deployments should keep bulk data on Perspective's websocket.
 
 ## Table architectures
 
@@ -175,11 +233,11 @@ mirror stores a copy in browser memory.
 
 ## Commands
 
-`setCommandSchema(schema, options?)` is the viewer's own method, passed through unchanged. `schema`
+`setCommandSchema(schema, options?)` is the viewer's own method, forwarded unchanged. `schema`
 is a synchronous function from Perspective's command context to `{commands}`, or `null` to remove
 it; `options.scopes` lists the surfaces it is evaluated for: `context-menu` (the default),
-`datagrid-row`, `datagrid-cell` and `chart-tooltip`. Called before the panel is connected, the
-schema is held and set ahead of the first workspace restore. See Perspective's
+`datagrid-row`, `datagrid-cell` and `chart-tooltip`. It can be called as soon as
+`<perspective-panel>` is defined, before the panel is connected or loaded. See Perspective's
 [custom commands guide](https://perspective-dev.github.io/guide/how_to/javascript/commands.html)
 for the context, `hit` and `CommandSpec`.
 
@@ -223,7 +281,7 @@ The Datagrid places its command column by `plugin_config.command_column` (`left`
 `right`, `tree` after the group columns, or `none`) and shows cell buttons while
 `plugin_config.command_cells` is true. Both are per-panel plugin config in `config.workspace`,
 saved by Perspective. The Datagrid accepts them only once it has drawn with the scope declared, so
-they are dropped from the workspace a page loads with; apply them afterwards with `restorePanel`.
+they are dropped from the workspace a page loads with; apply them afterwards with `restore`.
 The schema itself is not saved and survives restores.
 
 Migrating from `row_actions`, removed in 0.9.0:
@@ -261,7 +319,47 @@ the viewer directly for those.
 
 ## Methods
 
-`copy(options?)` and `export(options?)` are the viewer's own methods, passed through unchanged.
+Every method is the viewer's own, forwarded by name with its arguments unchanged; see
+[Perspective's reference](https://perspective-dev.github.io/guide/). Python dispatches them with
+`Invoke`, and `result=` stores what they resolve to.
+
+| Method                                                                                                                                                                                                                                     | When it runs                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `copy`, `export`, `setCommandSchema`, `agentConfig`, `agentPrompt`, `agentReset`                                                                                                                                                           | At once, within the user gesture that calls it or before anything is loaded |
+| `load(client)`                                                                                                                                                                                                                             | At once; later calls wait for it                                            |
+| `addPanel`, `removePanel`, `setActivePanel`, `getPanelNames`, `restore`, `save`, `restoreWorkspace`, `saveWorkspace`, `restyleElement`, `toggleConfig`, `toggleWorkspaceConfig`, and the [configuration defaults](#configuration-defaults) | In turn, behind the loads and restores already asked for                    |
+
+Queued methods return promises and take a snapshot of their arguments. A call that fails rejects
+without holding up the next. The wrapper adds one thing: a config for a [mirrored](#table-architectures)
+table that names no `client` gets the mirror's, and `saveWorkspace()` names it.
+
+`config.workspace` is what to open; these change what is open:
+
+```python
+from spaday import Invoke, Sequence, by_id, element
+
+grid = by_id("workspace")
+element("button").text("Buy trades").on(
+    "click", Invoke(grid, "restore", {"filter": [["side", "==", "Buy"]]}, {"panel": "blotter"})
+)
+element("button").text("New blotter").on("click", Invoke(grid, "addPanel", {"table": "trades"}, result="panel_id"))
+element("button").text("Close").on("click", Invoke(grid, "removePanel", "blotter"))
+```
+
+- `restore(update, {panel})` changes the keys it is given and leaves the rest; without `panel` it acts
+  on the active panel. A key's value is replaced as a whole, a filter included. An id that is not open
+  is created when the update has a `table`, and rejected otherwise.
+- `addPanel(config)` requires `table`, opens the panel in a split of its own beside the others, and
+  resolves to its generated id. To place it, restore a `layout` that names it.
+- `removePanel(id)` closes a panel, the last one too. An id that is not open is ignored.
+- `setActivePanel(id)` points the sidebar and toolbar at a panel. It does not bring a tab to the front;
+  `restoreWorkspace({"layout": ...})` with that tab `selected` does, and keeps the panels as they are.
+- `restoreWorkspace(update)` changes the keys it is given, and `None` resets one. `panels` is the
+  whole set, so naming it replaces every panel.
+- `saveWorkspace()` resolves to everything `config.workspace` accepts, once pending work has finished.
+  Storage and downloads are the application's. `save({panel})` resolves to one panel's config.
+
+`copy(options?)` and `export(options?)` address one panel.
 `options` is Perspective's `ExportOptions`, `{method?, panel?}`: `method` is an `ExportMethod`
 (`csv` by default; `csv-selected`, `json`, `json-selected`, `arrow`, `plugin`, ...) and `panel`
 defaults to the active panel. `export` resolves to the data in that method's type, a string for the
@@ -290,18 +388,18 @@ an unknown method, a denied clipboard) are reported as `perspective-copy-error` 
 `{message, error}`; the application owns notifications. Inputs, editable content, and ordinary
 browser text selections keep native copying.
 
-`toggleWorkspaceConfig(force?)` is the viewer's own method, passed through unchanged. It opens or
-closes the viewer's workspace panel (its tables, the workspace as JSON, and the agent chat), and
+`toggleConfig(force?)` opens or closes the settings sidebar of the active panel, and
+`config.workspace.active` is its saved state. `toggleWorkspaceConfig(force?)` opens or closes the viewer's workspace panel (its tables, the workspace as JSON, and the agent chat), and
 toggles when `force` is omitted. `perspective-toggle-workspace-settings` reports the new state as a
 boolean `detail`. The state is not saved with the workspace, so there is no prop for it.
 
-`agentConfig(config)`, `agentPrompt(prompt)` and `agentReset()` are the viewer's own methods for its
-embedded LLM agent, passed through unchanged; see Perspective's documentation for `config`. All
+`agentConfig(config)`, `agentPrompt(prompt)` and `agentReset()` drive the viewer's embedded LLM
+agent; see Perspective's documentation for `config`. All
 three take JSON, so Python dispatches them with `Invoke`, and `agentPrompt` resolves with the
 agent's reply for `result=`. `agentConfig` throws on an invalid `config`; otherwise its promise
 resolves once `config.docs` has loaded and rejects if it fails to. `perspective-agent-tool` is re-dispatched from the panel for each tool
 the agent calls. The agent's `docs` bundle is served at
-`components/perspective/vendor/@perspective-dev/viewer/dist/docs/perspective-docs.json`. Limits:
+`components/perspective/cdn/perspective/perspective-docs.json`. Limits:
 
 - `config.engine`, and `config.docs` as a `Response` or a promise, are in-page objects; set those
   from a page script calling `panel.agentConfig(...)`. From Python, pass `docs` as the parsed bundle.
@@ -313,112 +411,27 @@ the agent calls. The agent's `docs` bundle is served at
   is that string and `detail.name` does not resolve.
 - The configuration is not saved with the workspace, and `agentConfig` replaces the conversation.
 
-`saveWorkspace()` waits for pending connection and restore work, then returns the whole-element workspace
-config (a `layout` tree plus per-panel viewer configs).
-
-For tables in `panel_defaults` or `tables`, `saveWorkspace()` also includes `retained_panel_configs_by_table`, a mapping from table name
-to its last panel configuration. `savePortableWorkspace()` is an alias kept for existing callers. The result can
-be assigned to `config.workspace`. Storage and downloads remain application-owned.
-
-`openTablePanel(name)` accepts names from `config.panel_defaults` or `config.tables` (string and object entries).
-It opens the table using its retained configuration, then defaults from `config.panel_defaults`, or Datagrid
-when no panel defaults exist. Declaring a table does not create it; it must be available from the
-connected client. If already open, the first matching panel is selected, including a master panel. New panels join the
-first detail tab stack; with `restore_selected_tabs_only=True`, they replace that stack's selected tab. Master
-stacks remain in place. `closeTablePanels(name)` closes panels for that table and retains their last
-configuration, including when closing the final panel. Both methods return promises and share the
-wrapper's lifecycle queue. Undeclared names and calls without a loaded client reject. Calls queued behind an initial load wait
-for that load to finish.
-
-Tables are identified by table name, with one retained configuration per table. Applications with
-multiple independent views of one table can continue using ordinary workspace panels; closing table panels
-acts on all views of its table. Native tab-close actions also retain the last edited configuration.
-
-`showTable(name, options={})` selects the first existing non-master panel for the table, or
-creates a detail panel from `config.panel_defaults[name]` (Datagrid for declared tables without defaults).
-It preserves other panel instances, configuration, and existing split proportions. New panels join
-the first detail tab stack; if none exists, a new detail stack is added beside the existing layout.
-This operation retains other tabs even with `restore_selected_tabs_only=True`.
-
-`options.filter` accepts Perspective filter clauses. Clauses on the supplied columns replace all
-existing clauses on those columns; filters on other columns remain. Omitting `filter` or passing an
-empty list leaves filters unchanged. Use `restorePanel(id, {"filter": []})` to clear every filter.
-Arguments are snapshotted when called. Selection, creation, and filtering run together on the
-lifecycle queue; the returned promise resolves to the selected panel ID after rendering. Unknown
-tables, malformed options, and upstream restore failures reject without
-blocking later queued operations.
-
-`restorePanel(id, config)` applies a partial viewer configuration to an existing panel through the
-same lifecycle queue. `id` is a key in `saveWorkspace().panels`, not a table name. Unspecified settings and
-other panels remain unchanged. The method snapshots its arguments when called and validates against
-the panel's effective plugin. It returns a promise
-that rejects for missing panels, invalid configurations, or an upstream restore failure. Later queued
-operations can still run after a rejection. Panel existence is checked when the operation executes.
-
-```python
-from spaday import Invoke, by_id, element
-
-element("button").text("Open trades").on(
-    "click", Invoke(by_id("workspace"), "openTablePanel", "trades")
-)
-element("button").text("Buy trades").on(
-    "click",
-    Invoke(by_id("workspace"), "showTable", "trades", {"filter": [["side", "==", "Buy"]]}, result="shown"),
-)
-```
-
-This example selects a detail panel for `trades` and stores its ID in `shown`. The runnable market
-example uses the returned ID to export rows without inspecting the workspace layout.
-
-`viewer` returns the underlying `<perspective-viewer>` element — the escape hatch for its
-imperative and query API (`getTable`, `getSelection`, `download`, `copy`, `addPanel`/`removePanel`,
-`setActivePanel`, the agent methods, ...), typically from a `NamedJs` handler.
-
-## `THEMES`
-
-Perspective themes itself by name; `spaday_perspective.THEMES` maps page modes to those names:
-`{"light": "Pro Light", "dark": "Pro Dark"}`, the Perspective theme a panel applies for each page
-mode. A panel with no `theme` follows the nearest `wa-dark` / `wa-light` ancestor to one of these.
-`theme` and `themes` accept the keys as shorthands and pass any other name to Perspective unchanged,
-so a theme an application registers is selected by its name.
+`viewer` returns the underlying `<perspective-viewer>` element — the escape hatch for the rest of its
+API (`getTable`, `getSelection`, `download`, ...), typically from a `NamedJs` handler.
 
 ## `package`
 
-`spaday_perspective.package` is named `perspective`. Its browser asset defines `<perspective-panel>`
-and the Perspective themes, and loads Perspective's own client, viewer, datagrid and charts modules,
-which the package serves under `vendor/` beside their WASM binaries. Its `components` collection
-contains `PerspectiveViewer`; `catalog` returns the wrapper's property, event, and slot schema.
+`spaday_perspective.package` is named `perspective`. Its browser asset, `cdn/index.js`, is one bundle
+of `<perspective-panel>` and the Perspective it was built with: client, viewer, Datagrid, charts,
+Summary and themes. Beside it, `cdn/perspective/` holds Perspective's WebAssembly binaries, fetched when
+first needed, and the agent's `perspective-docs.json`. A page that only connects to a server never
+fetches an engine. `components` contains `PerspectiveViewer`; `catalog` returns the wrapper's property,
+event, and slot schema.
 
-`package.imports` publishes those modules under Perspective's bare specifiers, which spaday emits as
-the page's import map:
-
-| Specifier                          | Served from                                                                       |
-| ---------------------------------- | --------------------------------------------------------------------------------- |
-| `@perspective-dev/client`          | `vendor/@perspective-dev/client/dist/cdn/perspective.js`                          |
-| `@perspective-dev/viewer`          | `vendor/@perspective-dev/viewer/dist/cdn/perspective-viewer.js`                   |
-| `@perspective-dev/viewer-charts`   | `vendor/@perspective-dev/viewer-charts/dist/cdn/perspective-viewer-charts.js`     |
-| `@perspective-dev/viewer-datagrid` | `vendor/@perspective-dev/viewer-datagrid/dist/cdn/perspective-viewer-datagrid.js` |
-
-Any other module on the page that imports them gets the same copy.
+The bundle registers Perspective's elements in a registry of its own, so `<perspective-panel>` is the
+only element it defines on the page. A library that uses Perspective brings its own copy, from the same
+`major.minor` release: Perspective's binaries are shared across a page, and it refuses to load two
+releases. A page that makes a client with `@perspective-dev/client` alone must load this bundle first.
+Browsers without
+[scoped registries](https://developer.mozilla.org/en-US/docs/Web/API/CustomElementRegistry/CustomElementRegistry)
+use the page's registry, where two copies on one page are not supported.
 
 ## Restoring saved workspaces
 
-Config updates skip superseded work that has not started. An already-running upstream restore
-finishes before the newest config applies. Imperative methods remain queued in order.
-
-Saved workspaces with the same panel IDs, tables, plugins, and style settings reuse existing plugins,
-including inactive tabs. Only panels whose view configuration changed are restored; unchanged panels
-receive no per-panel restore. Comparison uses live state, so restoring a saved workspace resets user edits.
-
-Reuse requires complete saved configurations and unchanged derived tables. Incomplete configurations,
-added or removed panels, and table/plugin/style changes use a full restore.
-Perspective merges plugin and column styles during per-panel updates; full restoration preserves the
-replacement semantics of saved workspaces in those cases.
-
-`js/tests/workspace-restores.spec.js` measures layout-only changes on 48 panels and changed saved
-workspaces on 48 Datagrid panels over 100,000 synthetic trade rows. The larger fixture has four visible
-stacks, inactive tabs, grouping, sorting, and filters. It compares a full restore with changes to four
-existing panels and checks that the saved results match. Timing, long tasks, restore calls, and
-retained plugin counts are attached to the Playwright report without machine-dependent thresholds.
-This local-worker fixture does not measure remote-table latency or expensive chart configurations.
-Initial loads and structural changes still include upstream panel construction and rendering costs.
+Config updates skip superseded work that has not started. An already-running restore finishes before
+the newest config applies. Methods remain queued in order.

@@ -150,6 +150,28 @@ test("an added panel opens in a split of its own, and a save that follows includ
   expect(result.removed).toBe("*a / *orders");
 });
 
+test("restore opens a panel under the id it is given, once, and every panel can be closed", async ({
+  page,
+}) => {
+  await mount(page, { workspace: WORKSPACE });
+  const result = await page.evaluate(async () => {
+    const { workspace: panel, worker } = window;
+    await panel.load(worker);
+    const orders = { table: "orders", title: "Orders" };
+    await panel.restore(orders, { panel: "mine" });
+    await panel.restore({ columns: ["price"] }, { panel: "mine" });
+    await panel.restore(orders, { panel: "mine" });
+    const names = await panel.getPanelNames();
+    const kept = (await panel.save({ panel: "mine" })).columns;
+    for (const name of ["a", "b", "mine"]) await panel.removePanel(name);
+    return { names, kept, left: await panel.getPanelNames() };
+  });
+  expect(result.names.sort()).toEqual(["a", "b", "mine"]);
+  expect(result.kept).toEqual(["price"]);
+  // the viewer's own description says the last panel stays; it does not
+  expect(result.left).toEqual([]);
+});
+
 test("setActivePanel retargets the sidebar, and a layout update selects a tab", async ({
   page,
 }) => {

@@ -7,7 +7,7 @@ from .config import Alignment, EditMode, Theme, validate_config
 from .panel import PerspectivePanel
 from .workspace import migrate_layout
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 PerspectiveViewer = PerspectivePanel
 

@@ -18,7 +18,8 @@
 
 `spaday-perspective` moves the existing `PerspectivePanel` integration out of spaday core. Its
 self-contained `<perspective-panel>` bundle includes Perspective's client, viewer (the multi-panel
-workspace element since Perspective 5), datagrid, themes, and viewer WASM.
+workspace element since Perspective 5), datagrid, charts and themes, with its elements in a private
+registry so they cannot collide with another copy on the page.
 
 ## Documentation
 
@@ -31,7 +32,7 @@ workspace element since Perspective 5), datagrid, themes, and viewer WASM.
 ## Quick example
 
 This complete app serves a live Perspective table. **Add trade** streams a new row into the grid,
-the select switches between flat and grouped layouts, and the checkbox changes the viewer theme.
+the select switches between flat and grouped layouts, and the checkbox switches the page to dark.
 
 ```python
 import perspective
@@ -88,13 +89,11 @@ def layout(*, grouped=False):
 
 panel = (
     PerspectiveViewer()
-    .compute("theme", cond(field("dark"), "dark", "light"))
     .compute(
         "config",
         obj(
             {
                 "ws_url": "/perspective",
-                "tables": ["trades"],
                 "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
             }
         ),
@@ -114,6 +113,7 @@ page = (
     .child(view)
     .child(element("label").child(dark, " Dark theme"))
     .child(panel)
+    .compute("class", cond(field("dark"), "wa-dark", "wa-light"))
 )
 
 app = serve(
@@ -133,7 +133,8 @@ Open <http://127.0.0.1:8000>.
 
 This keeps Perspective's bulk data on its native websocket. A spaday/transports model only needs to
 carry the small serializable connection/layout config. Replacing `config` reconnects when `ws_url`
-changes and restores changed layouts; `theme` accepts `light`, `dark`, or a Perspective theme name.
+changes and restores changed layouts. Light and dark follow the page's CSS `color-scheme`, which the
+`wa-dark` and `wa-light` classes set.
 
 Installing this project registers the `perspective` entry point with spaday. The equivalent explicit
 forms are `packages=[spaday_perspective.package]` and `packages=["spaday_perspective:package"]`.

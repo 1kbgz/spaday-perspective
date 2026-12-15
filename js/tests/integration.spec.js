@@ -50,6 +50,19 @@ test("a workspace keeps its tabs and fills the panel", async ({ page }) => {
   ).toEqual(["First", "Second"]);
 });
 
+test("the Python example's theme button repaints the grid with the page", async ({
+  page,
+}) => {
+  await page.goto("http://127.0.0.1:8015");
+  const grid = page.locator("perspective-viewer-datagrid").first();
+  await expect(grid).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  const toggle = page.getByRole("button", { name: "Toggle theme" });
+  await toggle.click();
+  await expect(grid).toHaveCSS("background-color", "rgb(36, 37, 38)");
+  await toggle.click();
+  await expect(grid).toHaveCSS("background-color", "rgb(255, 255, 255)");
+});
+
 test("Python controls open a panel and update a filter without resetting grouping", async ({
   page,
 }) => {

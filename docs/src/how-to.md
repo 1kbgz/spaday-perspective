@@ -1,68 +1,57 @@
 # How to stream data and change layouts
 
-## Open table panels and save workspaces
+## Open, close and save panels
 
-Set default panel configurations by table name:
+Name the panels to open in `config.workspace`, and change them with Perspective's own methods:
 
 ```python
+from spaday import Invoke, Sequence, SetStorage, by_id, field
+from spaday_perspective import PerspectiveViewer
+
 panel = PerspectiveViewer(
     id="workspace",
     config={
         "ws_url": "/perspective",
-        "panel_defaults": {
-            "trades": {"title": "Trades", "plugin": "Datagrid", "columns": ["symbol", "price"]},
-            "orders": {"title": "Orders", "plugin": "Datagrid"},
-        },
-        "restore_selected_tabs_only": True,
         "workspace": {
             "layout": {"type": "tab-layout", "tabs": ["trades"]},
-            "panels": {"trades": {"table": "trades", "plugin": "Datagrid"}},
+            "panels": {"trades": {"table": "trades", "title": "Trades", "columns": ["symbol", "price"]}},
         },
     },
 )
-```
 
-Host both tables on the Perspective server. Selecting **Orders** replaces the selected detail tab;
-reopening **Trades** restores its columns, filters, sorting, and title. Omit `restore_selected_tabs_only` to keep
-multiple tabs. To use your own design-kit buttons:
-
-```python
-from spaday import Invoke, Sequence, SetStorage, by_id, field
-
-open_orders = Invoke(by_id("workspace"), "openTablePanel", "orders")
-close_orders = Invoke(by_id("workspace"), "closeTablePanels", "orders")
+grid = by_id("workspace")
+open_orders = Invoke(grid, "addPanel", {"table": "orders", "title": "Orders"}, result="orders_panel")
+close_orders = Invoke(grid, "removePanel", field("orders_panel"))
 save_layout = Sequence(
-    Invoke(by_id("workspace"), "savePortableWorkspace", result="saved_layout"),
+    Invoke(grid, "saveWorkspace", result="saved_layout"),
     SetStorage("workspace-layout", field("saved_layout")),
 )
 ```
 
-Assign a saved or imported token to `config.workspace` to restore it. Keep its `retained_panel_configs_by_table` field:
-`savePortableWorkspace()` includes retained configurations for panels closed through either the wrapper or native tabs.
-Use the same result with Spaday's `Download` action when exporting a layout.
+Host both tables on the Perspective server. `addPanel` opens a new panel on every click and resolves to
+its id. To open one panel at most, give it an id yourself with `restore`, which creates the panel when
+that id is not open and updates it when it is:
 
-Saved panel themes follow the current application theme when restored.
+```python
+show_orders = Invoke(grid, "restore", {"table": "orders", "title": "Orders"}, {"panel": "orders"})
+```
 
-## Select and filter a table
+Assign a saved workspace to `config.workspace` to restore it. Use the same result with Spaday's
+`Download` action when exporting a layout.
 
-Use `showTable` to select a table's detail panel and update filters in one action:
+## Filter a panel
 
 ```python
 from spaday import Invoke, by_id, element
 
 element("button").text("Buy trades").on(
-    "click",
-    Invoke(
-        by_id("workspace"), "showTable", "trades",
-        {"filter": [["side", "==", "Buy"]]}, result="shown",
-    ),
+    "click", Invoke(by_id("workspace"), "restore", {"filter": [["side", "==", "Buy"]]}, {"panel": "trades"})
 )
 ```
 
-Declare `trades` in `config.panel_defaults` or `config.tables`. If only a master panel shows the table,
-this opens a separate detail panel using the panel defaults. Existing filters on other columns
-remain; the action replaces only the `side` clauses. The result field contains the selected panel ID
-for later `restorePanel` or `export` actions.
+The panel is named by its id in `config.workspace.panels`. Grouping, columns and other settings stay as
+they are; the filter is replaced as a whole, so include every clause that should apply and pass `[]` to
+clear it.
 
 ## Set application defaults before loading
 
@@ -109,8 +98,8 @@ and removal semantics.
 
 ## Add a Find control
 
-Use a Python-authored dialog with a column picker and a value input, then call `showTable` with
-`{"filter": [[column, "==", value]]}`. Use numeric values for numeric columns. The
+Use a Python-authored dialog with a column picker and a value input, then call `restore` with
+`{"filter": [[column, "==", value]]}` and the panel's id. Use numeric values for numeric columns. The
 [market-monitor example](https://github.com/1kbgz/spaday-perspective/blob/main/spaday_perspective/example.py)
 validates its input before applying the filter and closes the dialog only after the action succeeds.
 It leaves browser Find shortcuts unchanged.
@@ -245,7 +234,7 @@ server, so the key never reaches the page:
 ```python
 from spaday import CallEndpoint, Invoke, Sequence, SetField, by_id, element, event_prop, field, obj
 
-DOCS = "/components/perspective/vendor/@perspective-dev/viewer/dist/docs/perspective-docs.json"
+DOCS = "/components/perspective/cdn/perspective/perspective-docs.json"
 
 configure = Sequence(
     CallEndpoint("GET", DOCS, result="agent_docs"),
@@ -278,7 +267,6 @@ panel = PerspectiveViewer().compute(
     obj(
         {
             "ws_url": "/perspective",
-            "tables": ["trades"],
             "workspace": cond(
                 eq(field("view"), "grouped"),
                 grouped_layout,
@@ -298,33 +286,43 @@ controls = element(
 Pass `store={"view": "blotter"}` to `serve()`. Changing the field restores only the new layout; it does
 not reconnect the table websocket.
 
-## Map a page theme
+## Follow the page's light and dark modes
 
-Perspective uses its own theme names. Compute the wrapper property explicitly:
-
-```python
-from spaday import cond, field
-
-panel.compute("theme", cond(field("dark"), "dark", "light"))
-```
-
-The aliases map to `Pro Dark` and `Pro Light` (`spaday_perspective.THEMES`). A full Perspective
-theme name is also accepted, so to use themes of your own, put their CSS on the page and compute
-their names instead:
+Panels follow the CSS `color-scheme` where they are on the page, so switch it there:
 
 ```python
-panel.compute("theme", cond(field("dark"), "Acme Dark", "Acme Light"))
+from spaday import ToggleField, cond, element, field
+
+toggle = element("button").text("Toggle theme").on("click", ToggleField("dark"))
+page = element("main", toggle, panel).compute("class", cond(field("dark"), "dashboard dark", "dashboard"))
 ```
+
+```css
+.dashboard { color-scheme: light; }
+.dashboard.dark { color-scheme: dark; }
+```
+
+`wa-dark` and `wa-light` classes work without any CSS. Use `:root { color-scheme: light dark; }` to
+follow the operating system.
+
+To pin a theme, including one of your own whose CSS is on the page, name it in the workspace:
+
+```python
+from spaday_perspective import Theme
+
+config = {"ws_url": "/perspective", "workspace": {"theme": Theme.PRO_DARK, **layout}}
+```
+
+See [Themes](reference.md#themes) for one panel's theme and for changes the panel cannot see.
 
 ## Configure selection
 
 Enable region selection and cell-aligned scrolling from Python:
 
 ```python
-from spaday_perspective import EditMode, PerspectiveViewer, Theme
+from spaday_perspective import EditMode, PerspectiveViewer
 
 panel = PerspectiveViewer(
-    theme=Theme.DARK,
     config={
         "ws_url": "/perspective",
         "workspace": {
@@ -392,34 +390,3 @@ Use `default_architecture` to set the architecture for plain table-name entries.
 Perspective creates the local table from a source view and maintains the replica as rows change,
 including deletions, clear, and replace operations. Choose the default server architecture when
 the table should remain on the server rather than occupy browser memory.
-
-## Share Perspective with your own library
-
-Perspective registers global custom element names, so a second copy on the page throws from
-`customElements.define`. If your library uses Perspective, import it by its bare specifiers and leave
-those imports out of your bundle:
-
-```js
-// esbuild
-await esbuild.build({
-  entryPoints: ["src/index.js"],
-  bundle: true,
-  format: "esm",
-  external: [
-    "@perspective-dev/client",
-    "@perspective-dev/viewer",
-    "@perspective-dev/viewer-charts",
-    "@perspective-dev/viewer-datagrid",
-  ],
-});
-```
-
-Serve your bundle as a module next to `packages=["perspective"]`; the page's import map resolves those
-imports to the copy this package already loaded. Import `@perspective-dev/viewer` dynamically —
-`import("@perspective-dev/viewer")` — rather than statically: it instantiates its WASM with a
-top-level await, so a static import holds back your whole module, and any element it defines, until
-the binary has loaded, and spaday can mount the page before your element exists.
-
-To share the engine itself rather than just the modules, borrow it:
-`globalThis.__spadayPerspective.client(url)` returns the websocket client the panels use for that
-server, and `.worker()` the shared local engine.
