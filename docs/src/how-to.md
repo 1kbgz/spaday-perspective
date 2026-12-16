@@ -402,7 +402,9 @@ panel = PerspectiveViewer(
 app = serve(panel, packages=["perspective"], routes=[shared.route(), private.route()])
 ```
 
-The resolver runs before each connection, including reconnects. Returning `None` refuses the socket.
+The resolver runs before each WebSocket upgrade, including reconnects. If it returns `None`,
+the route upgrades the socket only to send close code 1008. It skips Perspective session creation
+and the panel stops retrying that URL.
 Enforce authentication and origin checks in your application. A connected client can access all
 tables on its server. See [Perspective's security model](https://github.com/perspective-dev/perspective/blob/master/SECURITY.md).
 

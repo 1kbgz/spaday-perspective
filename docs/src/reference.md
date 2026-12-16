@@ -276,12 +276,24 @@ The viewer's observational events reach the panel as bubbling DOM events usable 
 `perspective-active-panel-update`, `perspective-command`, and `perspective-agent-tool`.
 `perspective-config-update` fires on user edits (layout drags, view changes, filters). A handler can
 call `saveWorkspace()` to capture the whole workspace for persistence; the event payload is not a
-workspace token. Two wrapper lifecycle events complete the picture:
-`perspective-ready` fires once, after all configured servers connect, tables load, and the initial
-workspace renders. `perspective-error` carries the error in `detail`. Connection and mirror failures
-include the resolved URL in `detail.ws_url`. The panel retries each failed connection independently.
-The cancelable `*-before` events are not re-dispatched; attach to
-the viewer directly for those.
+workspace token. Attach listeners for cancelable `*-before` events to the viewer directly.
+
+### Workspace readiness
+
+- `perspective-ready` fires once after all configured servers connect, tables load, and the workspace renders.
+- `perspective-partial-ready` fires once if the initial workspace renders with some servers unavailable.
+  `detail.failed_urls` lists their resolved URLs. If those servers recover, `perspective-ready` fires.
+  Neither event fires while all sources are unavailable.
+- `perspective-error` reports the error in `detail`. Connection and mirror failures include
+  `detail.ws_url`. A WebSocket close also reports `detail.code`.
+
+Listen for both readiness events to enable controls such as **Save** as soon as the workspace
+is usable. A saved layout includes tabs from unavailable servers.
+
+The panel retries failed connections independently with a delay of up to 30 seconds.
+A policy close (1008) stops automatic retries for that URL. After authorization changes,
+reload the page or remove the URL from the config and add it again. Browsers can report
+an HTTP rejection during the handshake as 1006, which the panel treats as a network failure.
 
 ## Methods
 

@@ -13,7 +13,7 @@ import {
   type ClipboardViewer,
 } from "./clipboard.js";
 import { ICON_STYLES } from "./icons.js";
-import { connect } from "./websocket.js";
+import { connect, SocketClosed } from "./websocket.js";
 import { errorMessage, sameConfig, validateConfig } from "./config.js";
 import {
   migrateConfig,
@@ -153,20 +153,11 @@ function sharedClient(url: string, name?: string): Promise<PspClient> {
   entry.client ??= ready
     .then(async () => {
       if (entry.reconnect) return entry.reconnect();
-      const client = await connect(resolved, entry.name);
-      await client.on_error(
-        (error: unknown, reconnect: () => Promise<void>) => {
-          // The viewer registers each client name once. Reopen its original client so all
-          // panels and borrowers keep the same handle, even across failed reconnects.
-          entry.client = undefined;
-          entry.reconnect = async () => {
-            await reconnect();
-            return client;
-          };
-          for (const listener of entry.listeners) listener(resolved, error);
-        },
-      );
-      return client;
+      return connect(resolved, entry.name, (error, reconnect) => {
+        entry.client = undefined;
+        entry.reconnect = reconnect;
+        for (const listener of entry.listeners) listener(resolved, error);
+      });
     })
     .catch((error) => {
       entry.client = undefined;
@@ -214,6 +205,8 @@ function normalizeIndex(
 async function acquireMirror(
   url: string,
   config: PerspectiveTableConfig,
+  remote: PspClient,
+  local: PspClient,
 ): Promise<string> {
   const key = mirrorKey(url, config);
   const existing = sharedMirrors.get(key);
@@ -223,10 +216,6 @@ async function acquireMirror(
     return key;
   }
   const mirror = (async (): Promise<Mirror> => {
-    const [remote, local] = await Promise.all([
-      sharedClient(url),
-      mirrorWorker(url),
-    ]);
     const serverTable = await remote.open_table(config.name);
     const sourceIndex = normalizeIndex(await serverTable.get_index());
     const view = await serverTable.view();
@@ -417,7 +406,10 @@ class PerspectivePanel extends HTMLElement {
   #authoredConfig: PerspectiveConfig = {};
   #connections = new Map<string, { mirrors: string[]; spec: string }>();
   #observed = new Set<string>();
-  #retries = new Map<string, { timer?: number; delay: number }>();
+  #failures = new Map<
+    string,
+    { timer?: number; delay: number; denied?: boolean }
+  >();
   #interrupted?: Workspace;
   #routes = new Map<string, string>();
   #lastWorkspace: string | null = null;
@@ -429,6 +421,7 @@ class PerspectivePanel extends HTMLElement {
   #loaded = false;
   #unchecked = false;
   #readyFired = false;
+  #partialReadyFired = false;
   #theme = "Pro Light";
   #explicitTheme = false;
   #modeObserver: MutationObserver | null = null;
@@ -913,7 +906,7 @@ class PerspectivePanel extends HTMLElement {
     config = this.#config,
   ): Promise<void> {
     if (!this.#viewer) return;
-    this.#interrupted = this.#retries.size
+    this.#interrupted = this.#failures.size
       ? structuredClone(workspace)
       : undefined;
     const prepared = this.#themedWorkspace(workspace);
@@ -935,7 +928,7 @@ class PerspectivePanel extends HTMLElement {
     this.#rememberPanelConfigs(prepared, config);
     if (
       prepared.panels &&
-      (config.restore_selected_tabs_only || this.#retries.size)
+      (config.restore_selected_tabs_only || this.#failures.size)
     ) {
       // An unloaded client name makes Perspective fall back to another server
       // hosting the same table. Omit unavailable panels until their own URL recovers.
@@ -1241,14 +1234,14 @@ class PerspectivePanel extends HTMLElement {
 
   #unavailable(name: string): boolean {
     const url = this.#url(name);
-    return !!url && this.#retries.has(url);
+    return !!url && this.#failures.has(url);
   }
 
   #forget(url: string): void {
     servers.get(url)?.listeners.delete(this.#lost);
     this.#observed.delete(url);
-    clearTimeout(this.#retries.get(url)?.timer);
-    this.#retries.delete(url);
+    clearTimeout(this.#failures.get(url)?.timer);
+    this.#failures.delete(url);
   }
 
   async #release(url: string): Promise<void> {
@@ -1258,34 +1251,42 @@ class PerspectivePanel extends HTMLElement {
   }
 
   #lost = (url: string, error: unknown) => {
-    this.#retry(url, error);
+    this.#failed(url, error);
     this.#apply();
   };
 
-  #retry(url: string, error: unknown): void {
+  #failed(url: string, error: unknown): void {
     if (!this.isConnected || !this.#observed.has(url)) return;
-    const previous = this.#retries.get(url);
-    if (previous?.timer !== undefined) return;
-    const delay = Math.min((previous?.delay ?? 250) * 2, 30000);
-    const timer = window.setTimeout(() => {
-      // Reconnect outside the viewer queue. Other servers can keep rendering
-      // and accepting commands while the handshake is pending.
-      const attempt = { delay };
-      this.#retries.set(url, attempt);
-      sharedClient(url).then(
-        () => {
-          if (this.#retries.get(url) === attempt) this.#apply();
-        },
-        (failure) => {
-          if (this.#retries.get(url) === attempt) this.#retry(url, failure);
-        },
-      );
-    }, delay);
-    this.#retries.set(url, { timer, delay });
+    const previous = this.#failures.get(url);
+    const code = error instanceof SocketClosed ? error.code : undefined;
+    if (previous?.denied) return;
+    if (code === 1008) {
+      clearTimeout(previous?.timer);
+      this.#failures.set(url, { delay: 0, denied: true });
+    } else {
+      if (previous?.timer !== undefined) return;
+      const delay = Math.min((previous?.delay ?? 250) * 2, 30000);
+      const timer = window.setTimeout(() => {
+        // Reconnect outside the viewer queue. Other servers can keep rendering
+        // and accepting commands while the handshake is pending.
+        const attempt = { delay };
+        this.#failures.set(url, attempt);
+        sharedClient(url).then(
+          () => {
+            if (this.#failures.get(url) === attempt) this.#apply();
+          },
+          (failure) => {
+            if (this.#failures.get(url) === attempt) this.#failed(url, failure);
+          },
+        );
+      }, delay);
+      this.#failures.set(url, { timer, delay });
+    }
     this.dispatchEvent(
       new CustomEvent("perspective-error", {
         detail: Object.assign(new Error(`${url}: ${errorMessage(error)}`), {
           ws_url: url,
+          code,
         }),
         bubbles: true,
         composed: true,
@@ -1323,7 +1324,7 @@ class PerspectivePanel extends HTMLElement {
     for (const [url, connection] of this.#connections) {
       if (
         connection.spec === JSON.stringify(groups.get(url)) &&
-        !this.#retries.has(url)
+        !this.#failures.has(url)
       )
         continue;
       await this.#release(url);
@@ -1339,15 +1340,17 @@ class PerspectivePanel extends HTMLElement {
         );
         entry.listeners.add(this.#lost);
         this.#observed.add(url);
+        const failure = this.#failures.get(url);
         if (
           this.#connections.has(url) ||
-          this.#retries.get(url)?.timer !== undefined
+          failure?.denied ||
+          failure?.timer !== undefined
         )
           return;
         try {
           return { url, mirrors, client: await sharedClient(url) };
         } catch (error) {
-          this.#retry(url, error);
+          this.#failed(url, error);
         }
       }),
     );
@@ -1359,8 +1362,9 @@ class PerspectivePanel extends HTMLElement {
       try {
         if (mirrors.length) {
           const worker = await mirrorWorker(url);
+          if (generation !== this.#configGeneration) return changed;
           for (const table of mirrors)
-            keys.push(await acquireMirror(url, table));
+            keys.push(await acquireMirror(url, table, client, worker));
           if (!this.#loadedMirrorWorkers.has(worker)) {
             await this.#viewer!.load(worker);
             this.#loadedMirrorWorkers.add(worker);
@@ -1371,11 +1375,11 @@ class PerspectivePanel extends HTMLElement {
           mirrors: keys,
           spec: JSON.stringify(mirrors),
         });
-        if (generation === this.#configGeneration) this.#retries.delete(url);
+        if (generation === this.#configGeneration) this.#failures.delete(url);
         changed = true;
       } catch (error) {
         for (const key of keys) await releaseMirror(key);
-        this.#retry(url, error);
+        this.#failed(url, error);
       }
     }
     return changed;
@@ -1426,7 +1430,7 @@ class PerspectivePanel extends HTMLElement {
               let next = this.#workspace;
               if (workspace !== this.#lastWorkspace) {
                 this.#retainedPanelConfigsByTable.clear();
-              } else if (this.#retries.size || this.#interrupted) {
+              } else if (this.#failures.size || this.#interrupted) {
                 next = await this.#snapshot();
               }
               this.#lastWorkspace = null;
@@ -1443,12 +1447,7 @@ class PerspectivePanel extends HTMLElement {
           }
           if (generation !== this.#configGeneration) return;
           this.#lastSelectedTabsOnly = !!config.restore_selected_tabs_only;
-          // one-shot readiness: connected, tables loaded, and the initial workspace
-          // config (when the config carries one) applied and rendered — the stable
-          // signal a branded startup overlay can key off, unlike
-          // perspective-config-update, which describes config changes and never
-          // fires when initialization fails
-          await this.#notifyReady();
+          await this.#notifyReady(generation);
         } catch (error) {
           // surface (don't swallow) apply failures; the queue itself stays alive,
           // and hosts can swap a loader for an error state
@@ -1465,18 +1464,29 @@ class PerspectivePanel extends HTMLElement {
       });
   }
 
-  async #notifyReady(): Promise<void> {
+  async #notifyReady(generation: number): Promise<void> {
     if (
       this.#readyFired ||
       !this.isConnected ||
       !this.#loaded ||
-      this.#retries.size > 0 ||
+      (this.#failures.size > 0 && this.#partialReadyFired) ||
       !this.#viewer ||
       (this.#config.workspace && this.#lastWorkspace === null)
     )
       return;
     await this.#viewer.flush();
-    if (this.#readyFired || this.#retries.size || !this.isConnected) return;
+    if (generation !== this.#configGeneration || !this.isConnected) return;
+    if (this.#failures.size) {
+      this.#partialReadyFired = true;
+      this.dispatchEvent(
+        new CustomEvent("perspective-partial-ready", {
+          detail: { failed_urls: [...this.#failures.keys()] },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return;
+    }
     this.#readyFired = true;
     this.dispatchEvent(
       new CustomEvent("perspective-ready", { bubbles: true, composed: true }),

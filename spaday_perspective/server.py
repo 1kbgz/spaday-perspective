@@ -73,6 +73,10 @@ class PerspectiveServer:
                 result = self._resolve(websocket)
                 server = await result if isawaitable(result) else result
                 if server is None:
+                    # Before the upgrade Starlette sends HTTP 403, which browsers
+                    # report as a network failure. Send the policy close without
+                    # opening a Perspective session.
+                    await websocket.accept()
                     await websocket.close(code=1008)
                     return
             try:

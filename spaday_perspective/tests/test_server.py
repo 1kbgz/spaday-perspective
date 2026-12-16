@@ -54,8 +54,8 @@ def test_resolved_route_has_no_default_server():
     with pytest.raises(RuntimeError, match="per connection"):
         endpoint.table([{"id": 1}], name="orders")
     with TestClient(Starlette(routes=[endpoint.route()])) as client:
-        with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/mine"):
-            pytest.fail("Missing authorization should refuse the connection")
+        with client.websocket_connect("/mine") as socket, pytest.raises(WebSocketDisconnect) as refused:
+            socket.receive_bytes()
         assert refused.value.code == 1008
 
 

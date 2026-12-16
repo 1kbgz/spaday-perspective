@@ -172,11 +172,16 @@
               "description": "Fires once after all configured servers connect, tables load, and the initial workspace renders."
             },
             {
+              "name": "perspective-partial-ready",
+              "type": { "text": "CustomEvent" },
+              "description": "Fires once if the initial workspace renders with unavailable servers. detail.failed_urls lists their URLs."
+            },
+            {
               "name": "perspective-error",
               "type": {
                 "text": "CustomEvent"
               },
-              "description": "The panel could not connect, mirror a table, or apply a config. The error in detail includes ws_url for connection and mirror failures."
+              "description": "The panel could not connect, mirror a table, or apply a config. The error in detail includes ws_url for connection and mirror failures and code for WebSocket closes."
             },
             {
               "name": "perspective-copy-error",
