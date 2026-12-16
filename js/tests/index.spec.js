@@ -191,14 +191,14 @@ test("mirrors client-server tables into the server's worker with the configured 
       return panel;
     };
     const mirrored = make({
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [
         { name: "trades", architecture: "client-server", index: "symbol" },
       ],
       workspace: layout("mirrored"),
     });
     const direct = make({
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: ["trades"],
       workspace: layout("direct"),
     });
@@ -294,7 +294,7 @@ test("restores chart plugins alongside the datagrid", async ({ page }) => {
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "display:block;width:900px;height:300px";
     panel.config = {
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: ["trades"],
       workspace: {
         layout: { type: "tab-layout", tabs: ["grid", "bar", "tree"] },
@@ -358,7 +358,7 @@ test("fires perspective-ready once and perspective-error on failure", async ({
     document.addEventListener("perspective-error", () => seen.error++);
     good.style.cssText = "display:block;width:600px;height:300px";
     good.config = {
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: ["trades"],
       workspace: layout({
         one: { table: "trades", plugin: "Datagrid", columns: ["symbol"] },
@@ -379,7 +379,7 @@ test("fires perspective-ready once and perspective-error on failure", async ({
     };
     await good.saveWorkspace(); // drain the queue
     const bad = document.createElement("perspective-panel");
-    bad.config = { ws_url: "/does-not-exist", ws_name: "missing" };
+    bad.config = { clients: { missing: "/does-not-exist" } };
     const errored = new Promise((resolve, reject) => {
       bad.addEventListener("perspective-error", resolve, { once: true });
       setTimeout(() => reject(new Error("no perspective-error in 30s")), 30000);
@@ -407,7 +407,7 @@ test("two panels on one server share a single websocket connection", async ({
       panel.id = id;
       panel.style.cssText = "display:block;width:400px;height:200px";
       panel.config = {
-        ws_url: "ws://127.0.0.1:8015/perspective",
+        clients: { server: "ws://127.0.0.1:8015/perspective" },
         tables: ["trades"],
         workspace: {
           layout: { type: "tab-layout", tabs: ["t"] },
@@ -421,55 +421,6 @@ test("two panels on one server share a single websocket connection", async ({
     timeout: 60000,
   });
   expect(sockets.filter((url) => url.includes("/perspective"))).toHaveLength(1);
-});
-
-test("a second server on the page needs its own ws_name", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.goto("http://127.0.0.1:8015");
-  await expect(page.locator("perspective-panel")).toBeVisible();
-  const r = await page.evaluate(async () => {
-    await customElements.whenDefined("perspective-panel");
-    // the page's own panel is on `/perspective`, as the client `server`
-    const second = "ws://127.0.0.1:8015/perspective?second";
-    const mount = (config) => {
-      const panel = document.createElement("perspective-panel");
-      panel.style.cssText = "display:block;width:400px;height:200px";
-      const settled = new Promise((resolve) => {
-        panel.addEventListener("perspective-ready", () => resolve("ready"), {
-          once: true,
-        });
-        panel.addEventListener(
-          "perspective-error",
-          (event) => resolve(String(event.detail)),
-          { once: true },
-        );
-      });
-      panel.config = {
-        ws_url: second,
-        workspace: {
-          layout: { type: "tab-layout", tabs: ["trades"] },
-          panels: { trades: { table: "trades" } },
-        },
-        ...config,
-      };
-      document.body.appendChild(panel);
-      return settled;
-    };
-    const unnamed = await mount({});
-    const named = await mount({ ws_name: "second" });
-    const names = [];
-    for (const panel of [
-      document.querySelector("#market-grid"),
-      document.body.lastElementChild,
-    ])
-      names.push((await panel.viewer.getClient()).get_name());
-    return { unnamed, named, names };
-  });
-  expect(r.unnamed).toContain(
-    'config.ws_name: "server" is already the client for ws://127.0.0.1:8015/perspective',
-  );
-  expect(r.named).toBe("ready");
-  expect(r.names).toEqual(["server", "second"]);
 });
 
 test("toggleWorkspaceConfig passes through and its event re-dispatches from the panel", async ({

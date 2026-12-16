@@ -29,7 +29,7 @@ for (const [mode, index, limit, warns] of [
       });
       const panel = document.createElement("perspective-panel");
       panel.config = {
-        ws_url: "/perspective",
+        clients: { server: "/perspective" },
         tables: [
           {
             name,
@@ -90,7 +90,7 @@ test("a mirror becomes ready while source updates continue", async ({
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "height:240px;width:600px";
     panel.config = {
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name, architecture: "client-server", index: "id" }],
       workspace: {
         layout: { type: "tab-layout", tabs: ["rows"] },
@@ -151,7 +151,7 @@ for (const indexed of [true, false]) {
       const panel = document.createElement("perspective-panel");
       panel.style.cssText = "height:240px;width:600px";
       panel.config = {
-        ws_url: "/perspective",
+        clients: { server: "/perspective" },
         tables: [
           {
             name,
@@ -234,7 +234,7 @@ test("mirrors a composite-index table through updates, removal, replace and clea
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "height:240px;width:600px";
     panel.config = {
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name, architecture: "client-server" }],
       workspace: {
         layout: { type: "tab-layout", tabs: ["rows"] },
@@ -312,7 +312,7 @@ test("a limited server table mirrors the same rows as the server view", async ({
     const panel = document.createElement("perspective-panel");
     panel.style.cssText = "height:240px;width:600px";
     panel.config = {
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name, architecture: "client-server" }],
       workspace: {
         layout: { type: "tab-layout", tabs: ["rows"] },
@@ -411,7 +411,7 @@ test("a mirrored table binds its mirror by default and the server by name", asyn
       bound,
     } = window.mirrors;
     const panel = await mount({
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name, architecture: "client-server" }],
       workspace: {
         layout: { type: "tab-layout", tabs: ["mirror", "source"] },
@@ -469,7 +469,7 @@ test("save preserves each panel's client when the viewer omits it for a mirrored
       mount,
     } = window.mirrors;
     const panel = await mount({
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name, architecture: "client-server" }],
       workspace: {
         layout: { type: "tab-layout", tabs: ["mirror", "source"] },
@@ -513,10 +513,13 @@ test("one table name mirrors from two servers into two workers", async ({
       panels: { rows: { table: name, plugin: "Datagrid" } },
     };
     const tables = [{ name, architecture: "client-server" }];
-    const one = await mount({ ws_url: "/perspective", tables, workspace });
+    const one = await mount({
+      clients: { server: "/perspective" },
+      tables,
+      workspace,
+    });
     const two = await mount({
-      ws_url: second,
-      ws_name: "second",
+      clients: { second },
       tables,
       workspace,
     });
@@ -548,7 +551,7 @@ test("a page table and a mirror of the same name coexist", async ({ page }) => {
     const own = worker.get_name();
     const panel = await mount(
       {
-        ws_url: "/perspective",
+        clients: { server: "/perspective" },
         tables: [{ name, architecture: "client-server" }],
         workspace: {
           layout: { type: "tab-layout", tabs: ["mirror", "own"] },
@@ -585,7 +588,7 @@ test("a layout saved on a mirror restores after the table moves back to the serv
     } = window.mirrors;
     const mirrored = (name) => ({ name, architecture: "client-server" });
     const panel = await mount({
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [mirrored(moved), mirrored(kept)],
       workspace: {
         layout: { type: "tab-layout", tabs: ["rows"] },
@@ -599,7 +602,7 @@ test("a layout saved on a mirror restores after the table moves back to the serv
     const saved = await panel.saveWorkspace();
     // the other mirror keeps this server's worker loaded, so its name still resolves
     panel.config = {
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name: moved }, mirrored(kept)],
       workspace: saved,
     };
@@ -627,7 +630,7 @@ test("a mirror inherits its column descriptions but not the table's", async ({
       mount,
     } = window.mirrors;
     const panel = await mount({
-      ws_url: "/perspective",
+      clients: { server: "/perspective" },
       tables: [{ name, architecture: "client-server" }],
       workspace: {
         layout: { type: "tab-layout", tabs: ["rows"] },

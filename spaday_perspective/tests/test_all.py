@@ -18,9 +18,9 @@ def test_perspective_viewer_preserves_the_panel_binding_and_canonical_config():
 
 
 def test_perspective_panel_serializes_config():
-    node = PerspectivePanel(config={"ws_url": "/perspective", "workspace": {"viewers": {}}}).to_node()
+    node = PerspectivePanel(config={"clients": {"server": "/perspective"}, "workspace": {"viewers": {}}}).to_node()
     assert node["tag"] == "perspective-panel"
-    assert node["props"]["config"]["Map"]["ws_url"] == {"Str": "/perspective"}
+    assert node["props"]["config"]["Map"]["clients"]["Map"] == {"server": {"Str": "/perspective"}}
 
 
 def test_set_command_schema_is_a_method_and_the_event_is_declared():

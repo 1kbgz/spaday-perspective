@@ -30,7 +30,7 @@ page = element("main").child(
     PerspectivePanel(
         id="panel",
         config={
-            "ws_url": "/perspective",
+            "clients": {"server": "/perspective"},
             "workspace": {
                 "layout": {"type": "tab-layout", "tabs": ["positions"]},
                 "panels": {"positions": {"table": "positions", "plugin": "Datagrid"}},

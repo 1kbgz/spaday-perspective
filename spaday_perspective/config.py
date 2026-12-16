@@ -41,12 +41,14 @@ class Alignment(StrEnum):
 # Keys of earlier releases. Any other unknown key is ignored, so without this an old configuration
 # would load an empty viewer and say nothing.
 _REMOVED = {
+    "ws_url": "name the connection in config.clients, as {'server': url}",
+    "ws_name": "name the connection in config.clients, as {ws_name: url}",
     "layout": "use config.workspace",
     "panel_defaults": "configure each panel in config.workspace.panels",
     "channels": "configure each panel in config.workspace.panels",
     "restore_selected_tabs_only": "config.workspace names the panels to open",
     "single_tab": "config.workspace names the panels to open",
-    "local": "leave ws_url out and call load(client) on the panel, with a worker from the bundle's `perspective`",
+    "local": "call load(client) on the panel, with a worker from the bundle's `perspective`",
 }
 
 
@@ -92,10 +94,11 @@ def validate_config(config):
             raise ValueError(f"config.{key}: was removed; {instead}")
     if "wait_for_table" in config:
         _check(config["wait_for_table"], "boolean", "config.wait_for_table")
-    if config.get("ws_url") is not None:
-        _check(config["ws_url"], "string", "config.ws_url")
-    if config.get("ws_name") is not None:
-        _check(config["ws_name"], "string", "config.ws_name")
+    clients = config.get("clients") or {}
+    if config.get("clients") is not None:
+        _check(clients, "object", "config.clients")
+    for name, url in clients.items():
+        _check(url, "string", f"config.clients.{name}")
     if "default_architecture" in config and config["default_architecture"] not in ("server", "client-server"):
         raise ValueError("config.default_architecture: expected server or client-server")
     if "tables" in config:
@@ -107,6 +110,8 @@ def validate_config(config):
                 continue
             _check(table, "object", path)
             _check(table.get("name"), "string", f"{path}.name")
+            if "client" in table and table["client"] not in clients:
+                raise ValueError(f"{path}.client: expected one of config.clients")
             if "architecture" in table and table["architecture"] not in ("server", "client-server"):
                 raise ValueError(f"{path}.architecture: expected server or client-server")
     if config.get("workspace") is not None:

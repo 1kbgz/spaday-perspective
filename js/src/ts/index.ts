@@ -35,15 +35,17 @@ export type PerspectiveArchitecture = "server" | "client-server";
 
 export interface PerspectiveTableConfig {
   name: string;
+  /** The one of `clients` that hosts it; the first when omitted. */
+  client?: string;
   architecture?: PerspectiveArchitecture;
   index?: string | string[];
   limit?: number;
 }
 
 export interface PerspectiveConfig {
-  /** The server's Perspective websocket. Without it the panel waits for `load(client)`. */
-  ws_url?: string;
-  ws_name?: string;
+  /** Websocket URLs by client name: each is a `perspective.websocket(url, { name })` the panel loads.
+   * Without any the panel waits for `load(client)`. */
+  clients?: Record<string, string>;
   tables?: (string | PerspectiveTableConfig)[];
   default_architecture?: PerspectiveArchitecture;
   workspace?: unknown;
@@ -55,72 +57,43 @@ type PspTable = Awaited<ReturnType<PspClient["open_table"]>>;
 type PspView = Awaited<ReturnType<PspTable["view"]>>;
 
 type Mirror = { view: PspView; table: PspTable };
+type MirroredTable = PerspectiveTableConfig & { client: string };
 
-/* Panels share what they connect to: one websocket client per server, one worker per server for its
- * mirrored tables, and one copy of any mirrored table. A workspace of four panels on one server
- * pays for one connection and one engine.
- *
- * Every client is named, because a panel config's `client` names the client hosting its `table`: a
- * websocket client by `config.ws_name`, and its mirror worker by that name plus `-mirror`. */
-type Server = {
-  name: string;
-  client?: Promise<PspClient>;
+/* Client names belong to the page, in Perspective as here, so panels that name the same client share
+ * its connection. A panel config's `client` is one of these names, or that name plus `-mirror` for
+ * the worker holding the client's mirrored tables. */
+type Connection = {
+  url: string;
+  client: Promise<PspClient>;
   mirror?: Promise<PspClient>;
 };
-const DEFAULT_NAME = "server";
 const MIRROR_SUFFIX = "-mirror";
-const servers = new Map<string, Server>();
+const connections = new Map<string, Connection>();
 const sharedMirrors = new Map<
   string,
   { mirror: Promise<Mirror>; refs: number }
 >();
 
-/* A server's entry by resolved URL. The first caller names it; the names are claimed here, ahead of
- * any client, so a second server asking for a held name fails the same way whichever loads first. */
-function server(url: string, name?: string): Server {
+function connect(name: string, url: string): Promise<PspClient> {
   const resolved = wsUrl(url);
-  const existing = servers.get(resolved);
-  if (existing) {
-    if (name !== undefined && name !== existing.name)
-      console.warn(
-        `perspective-panel: ${resolved} is already the client "${existing.name}"; ws_name "${name}" is ignored`,
-      );
-    return existing;
-  }
-  const wanted = name ?? DEFAULT_NAME;
-  const claims = [wanted, wanted + MIRROR_SUFFIX];
-  for (const [held, entry] of servers)
-    if (
-      claims.includes(entry.name) ||
-      claims.includes(entry.name + MIRROR_SUFFIX)
-    )
-      throw new Error(
-        `config.ws_name: "${wanted}" is already the client for ${held}`,
-      );
-  const entry = { name: wanted };
-  servers.set(resolved, entry);
-  return entry;
-}
-
-// The promise is cached, not the resolved client, so concurrent callers share one connection.
-async function sharedClient(url: string, name?: string): Promise<PspClient> {
-  const entry = server(url, name);
-  entry.client ??= perspective.websocket(wsUrl(url), { name: entry.name });
+  let entry = connections.get(name);
+  if (!entry) {
+    const client = perspective.websocket(resolved, { name });
+    connections.set(name, (entry = { url: resolved, client }));
+  } else if (entry.url !== resolved)
+    throw new Error(
+      `config.clients.${name}: already the client for ${entry.url}`,
+    );
   return entry.client;
 }
 
-/* Each `worker()` call starts its own engine, so a server's mirrors get one to themselves: two
+/* Each `worker()` call starts its own engine, so a client's mirrors get one to themselves: two
  * servers hosting one table name can both be mirrored, and neither collides with a page table. */
-async function mirrorWorker(url: string): Promise<PspClient> {
-  const entry = server(url);
-  entry.mirror ??= perspective.worker(undefined, {
-    name: entry.name + MIRROR_SUFFIX,
-  });
-  return entry.mirror;
-}
-
-function mirrorKey(url: string, table: PerspectiveTableConfig): string {
-  return JSON.stringify([wsUrl(url), table.name]);
+function mirrorWorker(name: string): Promise<PspClient> {
+  const entry = connections.get(name)!;
+  return (entry.mirror ??= perspective.worker(undefined, {
+    name: name + MIRROR_SUFFIX,
+  }));
 }
 
 /* Perspective folds a one-column list into the column itself, so hints compare that way too. */
@@ -130,14 +103,11 @@ function normalizeIndex(
   return Array.isArray(index) && index.length === 1 ? index[0] : index;
 }
 
-/* A `client-server` table mirrored into its server's worker, refcounted by that key: two panels
+/* A `client-server` table mirrored into its client's worker, refcounted by that key: two panels
  * showing the same mirrored table share one local copy and one update subscription instead of
  * racing to register the same table name in the one worker. Returns the key to release later. */
-async function acquireMirror(
-  url: string,
-  config: PerspectiveTableConfig,
-): Promise<string> {
-  const key = mirrorKey(url, config);
+async function acquireMirror(config: MirroredTable): Promise<string> {
+  const key = JSON.stringify([config.client, config.name]);
   const existing = sharedMirrors.get(key);
   if (existing) {
     existing.refs += 1;
@@ -146,8 +116,8 @@ async function acquireMirror(
   }
   const mirror = (async (): Promise<Mirror> => {
     const [remote, local] = await Promise.all([
-      sharedClient(url),
-      mirrorWorker(url),
+      connections.get(config.client)!.client,
+      mirrorWorker(config.client),
     ]);
     const serverTable = await remote.open_table(config.name);
     const sourceIndex = normalizeIndex(await serverTable.get_index());
@@ -360,9 +330,8 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
   #config: PerspectiveConfig = {};
   #workspace: Workspace | undefined; // `config.workspace`, in the installed release's form
   #configGeneration = 0;
-  #connection: string | null = null;
+  #connected: string | null = null;
   #lastWorkspace: string | null = null;
-  #lastMirrored: string | null = null;
   #loadedMirrorWorkers = new Set<PspClient>();
   #mirrors: string[] = [];
   #loaded = false;
@@ -552,14 +521,18 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
     };
   }
 
-  // `client-server` tables mirror into their server's worker: open the server table, take a view,
+  // `client-server` tables mirror into their client's worker: open the server table, take a view,
   // and replicate it. The mirror keeps the table's name, so both clients host it and a config's
   // `client` picks one (`#bind`). `server` tables (the default) are hosted by the websocket client
   // alone.
-  #mirroredTables(config = this.#config): PerspectiveTableConfig[] {
-    if (!config.ws_url) return [];
+  #mirroredTables(config = this.#config): MirroredTable[] {
+    const [first] = Object.keys(config.clients ?? {});
+    if (first === undefined) return [];
     return (config.tables ?? [])
-      .map((t) => (typeof t === "string" ? { name: t } : t))
+      .map((t) => ({
+        client: first,
+        ...(typeof t === "string" ? { name: t } : t),
+      }))
       .filter(
         (t) =>
           (t.architecture ?? config.default_architecture ?? "server") ===
@@ -580,14 +553,17 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
     panel: T,
     config = this.#config,
   ): T {
-    const server = config.ws_url && servers.get(wsUrl(config.ws_url))?.name;
-    if (!server || typeof panel?.table !== "string") return panel;
-    const mirrored = this.#isMirrored(panel.table, config);
-    if (mirrored && panel.client === undefined)
-      return { ...panel, client: server + MIRROR_SUFFIX };
-    if (!mirrored && panel.client === server + MIRROR_SUFFIX)
-      return { ...panel, client: server };
-    return panel;
+    if (typeof panel?.table !== "string") return panel;
+    const mirrored = this.#mirroredTables(config)
+      .filter((t) => t.name === panel.table)
+      .map((t) => t.client + MIRROR_SUFFIX);
+    if (panel.client === undefined)
+      return mirrored.length ? { ...panel, client: mirrored[0] } : panel;
+    if (mirrored.includes(panel.client as string)) return panel;
+    const server = Object.keys(config.clients ?? {}).find(
+      (name) => name + MIRROR_SUFFIX === panel.client,
+    );
+    return server ? { ...panel, client: server } : panel;
   }
 
   #bindWorkspace(workspace: Workspace, config = this.#config): Workspace {
@@ -639,7 +615,7 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
           generation !== this.#configGeneration
         )
           return;
-        if (config.ws_url) await this.#connect(config, config.ws_url);
+        if (config.clients) await this.#connect(config, config.clients);
         if (generation !== this.#configGeneration) return;
         const workspace = JSON.stringify(config.workspace);
         if (
@@ -663,26 +639,31 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
     });
   }
 
-  async #connect(config: PerspectiveConfig, url: string): Promise<void> {
+  // All of the clients, or none: Perspective draws a panel whose `client` is missing from any other
+  // client hosting a table of that name.
+  async #connect(
+    config: PerspectiveConfig,
+    clients: Record<string, string>,
+  ): Promise<void> {
     const mirrored = this.#mirroredTables(config);
-    const mirroredKey = JSON.stringify(mirrored);
-    const connection = JSON.stringify([url, config.ws_name ?? null]);
-    if (connection === this.#connection && mirroredKey === this.#lastMirrored)
-      return;
-    this.#connection = connection;
-    this.#lastMirrored = mirroredKey;
+    const connected = JSON.stringify([clients, mirrored]);
+    if (connected === this.#connected) return;
+    this.#connected = null; // what fails below runs again when `config` is next set
     for (const key of this.#mirrors.splice(0)) await releaseMirror(key);
-    const remote = await sharedClient(url, config.ws_name);
-    if (mirrored.length) {
-      const worker = await mirrorWorker(url);
-      for (const t of mirrored) this.#mirrors.push(await acquireMirror(url, t));
-      if (!this.#loadedMirrorWorkers.has(worker)) {
-        this.#loadedMirrorWorkers.add(worker);
-        await this.#viewer.load(worker);
-      }
+    const loading = Object.entries(clients).map(([name, url]) =>
+      connect(name, url),
+    );
+    for (const client of await Promise.all(loading))
+      await this.#viewer.load(client);
+    for (const t of mirrored) {
+      this.#mirrors.push(await acquireMirror(t));
+      const worker = await mirrorWorker(t.client);
+      if (this.#loadedMirrorWorkers.has(worker)) continue;
+      this.#loadedMirrorWorkers.add(worker);
+      await this.#viewer.load(worker);
     }
-    await this.#viewer.load(remote);
-    this.#loaded = true;
+    this.#connected = connected;
+    this.#loaded ||= loading.length > 0;
   }
 
   // One-shot readiness: connected, tables loaded, and the initial workspace (when the config

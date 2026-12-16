@@ -40,7 +40,7 @@ for (const [architecture, queued] of [
         { scopes: ["datagrid-row"] },
       );
       panel.config = {
-        ...(!local && { ws_url: "/perspective" }),
+        ...(!local && { clients: { server: "/perspective" } }),
         tables: [
           {
             name,

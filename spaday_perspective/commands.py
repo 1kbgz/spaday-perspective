@@ -69,7 +69,7 @@ def page():
         PerspectiveViewer(
             id="orders",
             config={
-                "ws_url": "/perspective",
+                "clients": {"server": "/perspective"},
                 "tables": ["orders"],
                 "workspace": {
                     "layout": {"type": "tab-layout", "tabs": ["orders"]},

@@ -11,14 +11,17 @@
     {"workspace": null},
     {"workspace": {"panels": {"grid": {"table": "trades"}}, "retained_panel_configs_by_table": {"quotes": {"table": "quotes", "columns": ["price"]}}}},
     {"workspace": {"retained_panel_configs_by_table": {}, "closed_channels": {}}},
-    {"ws_url": "/perspective", "ws_name": "prices", "tables": [{"name": "trades", "architecture": "client-server"}], "workspace": {"layout": {"type": "tab-layout", "tabs": ["grid"]}, "panels": {"grid": {"table": "trades", "client": "prices"}}}},
+    {"clients": {"prices": "/perspective", "orders": "wss://example.com/orders"}, "tables": [{"name": "trades", "client": "prices", "architecture": "client-server"}], "workspace": {"layout": {"type": "tab-layout", "tabs": ["grid"]}, "panels": {"grid": {"table": "trades", "client": "prices"}}}},
     {"workspace": {"layout": {}, "panels": {}}}
   ],
   "invalid": [
     [[], "config"],
     [{"wait_for_table": 1}, "config.wait_for_table"],
-    [{"ws_url": 4}, "config.ws_url"],
-    [{"ws_name": 4}, "config.ws_name"],
+    [{"clients": ["/perspective"]}, "config.clients: expected object"],
+    [{"clients": {"server": 4}}, "config.clients.server: expected string"],
+    [{"clients": {"server": "/perspective"}, "tables": [{"name": "t", "client": "other"}]}, "config.tables[0].client: expected one of config.clients"],
+    [{"ws_url": "/perspective"}, "config.ws_url: was removed; name the connection in config.clients"],
+    [{"ws_name": "prices"}, "config.ws_name: was removed; name the connection in config.clients"],
     [{"default_architecture": "browser"}, "config.default_architecture"],
     [{"tables": {}}, "config.tables"],
     [{"tables": [""]}, "config.tables[0]"],
@@ -35,6 +38,6 @@
     [{"channels": {"trades": {}}}, "config.channels: was removed; configure each panel in config.workspace.panels"],
     [{"restore_selected_tabs_only": false}, "config.restore_selected_tabs_only: was removed"],
     [{"single_tab": null}, "config.single_tab: was removed"],
-    [{"local": true}, "config.local: was removed; leave ws_url out and call load(client)"]
+    [{"local": true}, "config.local: was removed; call load(client)"]
   ]
 }

@@ -189,7 +189,7 @@ test("load restores the workspace configured before it, and panels share a clien
     const before = [await panel.getPanelNames(), ready.length];
     await panel.load(worker);
     const after = [await panel.getPanelNames(), ready.length];
-    // configured after loading, and never given a ws_url
+    // configured after loading, and never given clients
     const second = document.createElement("perspective-panel");
     second.style.cssText = panel.style.cssText;
     document.body.append(second);
