@@ -161,6 +161,9 @@
     <a href="#persist-user-edited-layouts">Persist user-edited layouts</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
+    <a href="#show-tables-from-multiple-servers">Show tables from multiple servers</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#mirror-a-table-into-a-local-worker">Mirror a table into a local worker</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
@@ -303,8 +306,8 @@ selected cells, and so on. Omit <code class="docutils literal notranslate"><span
 </section>
 <section id="stream-rows-from-python">
 <h2>Stream rows from Python<a class="headerlink" href="#stream-rows-from-python" title="Link to this heading">¶</a></h2>
-<p>Keep the table returned by <code class="docutils literal notranslate"><span class="pre">client.table()</span></code>, then update it whenever application data changes:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">trades</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">1_000</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"trades"</span><span class="p">)</span>
+<p>Keep the table returned by <code class="docutils literal notranslate"><span class="pre">server.table()</span></code>, then update it whenever application data changes:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">trades</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">1_000</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"trades"</span><span class="p">)</span>
 
 <span class="n">trades</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
     <span class="p">[</span>
@@ -323,9 +326,11 @@ spaday store.</p>
 <section id="describe-tables-and-columns">
 <h2>Describe tables and columns<a class="headerlink" href="#describe-tables-and-columns" title="Link to this heading">¶</a></h2>
 <p>Name the server and describe its tables when you create them:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">server</span> <span class="o">=</span> <span class="n">perspective</span><span class="o">.</span><span class="n">Server</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Trading"</span><span class="p">)</span>
-<span class="n">client</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">new_local_client</span><span class="p">()</span>
-<span class="n">trades</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">perspective</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveServer</span>
+
+<span class="n">server</span> <span class="o">=</span> <span class="n">PerspectiveServer</span><span class="p">(</span><span class="n">server</span><span class="o">=</span><span class="n">perspective</span><span class="o">.</span><span class="n">Server</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Trading"</span><span class="p">))</span>
+<span class="n">trades</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
     <span class="n">schema</span><span class="p">,</span>
     <span class="n">name</span><span class="o">=</span><span class="s2">"trades"</span><span class="p">,</span>
     <span class="n">metadata</span><span class="o">=</span><span class="p">{</span>
@@ -347,7 +352,7 @@ panel with <code class="docutils literal notranslate"><span class="pre">Invoke(b
 <span class="kn">from</span><span class="w"> </span><span class="nn">spaday.backends.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">serve</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveViewer</span><span class="p">,</span> <span class="n">package</span>
 
-<span class="n">orders</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="s2">"id"</span><span class="p">)</span>
+<span class="n">orders</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="s2">"id"</span><span class="p">)</span>
 <span class="n">panel</span> <span class="o">=</span> <span class="n">PerspectiveViewer</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span>
     <span class="s2">"perspective-command"</span><span class="p">,</span>
     <span class="n">CallEndpoint</span><span class="p">(</span><span class="s2">"POST"</span><span class="p">,</span> <span class="s2">"/orders/delete"</span><span class="p">,</span> <span class="n">obj</span><span class="p">({</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">event_prop</span><span class="p">(</span><span class="s2">"detail.context.hit.id"</span><span class="p">)}),</span> <span class="n">result</span><span class="o">=</span><span class="s2">"reply"</span><span class="p">),</span>
@@ -508,6 +513,50 @@ drags a panel, changes a view, filters. Save the whole workspace before sending 
 <p>Give the wrapper <code class="docutils literal notranslate"><span class="pre">id=&quot;workspace&quot;</span></code>. Serve the stored token back through <code class="docutils literal notranslate"><span class="pre">config[&quot;workspace&quot;]</span></code> on
 the next load.</p>
 </section>
+<section id="show-tables-from-multiple-servers">
+<h2>Show tables from multiple servers<a class="headerlink" href="#show-tables-from-multiple-servers" title="Link to this heading">¶</a></h2>
+<p>Use a shared server for quotes and select a separate server for each user’s orders.
+This example assumes authentication middleware has populated <code class="docutils literal notranslate"><span class="pre">websocket.user</span></code> and the app
+has a mapping called <code class="docutils literal notranslate"><span class="pre">order_servers</span></code> from user identities to native <code class="docutils literal notranslate"><span class="pre">perspective.Server</span></code>
+instances. Each of those servers hosts its own <code class="docutils literal notranslate"><span class="pre">orders</span></code> table.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spaday.backends.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">serve</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveServer</span><span class="p">,</span> <span class="n">PerspectiveViewer</span>
+
+<span class="n">shared</span> <span class="o">=</span> <span class="n">PerspectiveServer</span><span class="p">(</span><span class="s2">"/shared"</span><span class="p">)</span>
+<span class="n">shared</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="n">quotes</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"quotes"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">orders_for</span><span class="p">(</span><span class="n">websocket</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">websocket</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">is_authenticated</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">order_servers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">websocket</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">identity</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<span class="n">private</span> <span class="o">=</span> <span class="n">PerspectiveServer</span><span class="p">(</span><span class="s2">"/mine"</span><span class="p">,</span> <span class="n">resolve</span><span class="o">=</span><span class="n">orders_for</span><span class="p">)</span>
+<span class="n">panel</span> <span class="o">=</span> <span class="n">PerspectiveViewer</span><span class="p">(</span>
+    <span class="n">tables</span><span class="o">=</span><span class="p">[</span><span class="n">shared</span><span class="p">[</span><span class="s2">"quotes"</span><span class="p">],</span> <span class="n">private</span><span class="p">[</span><span class="s2">"orders"</span><span class="p">]</span> <span class="o">|</span> <span class="p">{</span><span class="s2">"architecture"</span><span class="p">:</span> <span class="s2">"client-server"</span><span class="p">}],</span>
+    <span class="n">workspace</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">"layout"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"tab-layout"</span><span class="p">,</span> <span class="s2">"tabs"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"quotes"</span><span class="p">,</span> <span class="s2">"orders"</span><span class="p">]},</span>
+        <span class="s2">"panels"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"quotes"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"table"</span><span class="p">:</span> <span class="s2">"quotes"</span><span class="p">},</span> <span class="s2">"orders"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"table"</span><span class="p">:</span> <span class="s2">"orders"</span><span class="p">}},</span>
+    <span class="p">},</span>
+<span class="p">)</span><span class="o">.</span><span class="n">style</span><span class="p">(</span><span class="n">display</span><span class="o">=</span><span class="s2">"block"</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="s2">"32rem"</span><span class="p">)</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">serve</span><span class="p">(</span><span class="n">panel</span><span class="p">,</span> <span class="n">packages</span><span class="o">=</span><span class="p">[</span><span class="s2">"perspective"</span><span class="p">],</span> <span class="n">routes</span><span class="o">=</span><span class="p">[</span><span class="n">shared</span><span class="o">.</span><span class="n">route</span><span class="p">(),</span> <span class="n">private</span><span class="o">.</span><span class="n">route</span><span class="p">()])</span>
+</pre></div>
+</div>
+<p>The resolver runs before each WebSocket upgrade, including reconnects. If it returns <code class="docutils literal notranslate"><span class="pre">None</span></code>,
+the route upgrades the socket only to send close code 1008. It skips Perspective session creation
+and the panel stops retrying that URL.
+Enforce authentication and origin checks in your application. A connected client can access all
+tables on its server. See <a class="reference external" href="https://github.com/perspective-dev/perspective/blob/master/SECURITY.md">Perspective’s security model</a>.</p>
+<p>For an external server, pass a mapping such as <code class="docutils literal notranslate"><span class="pre">{&quot;name&quot;:</span> <span class="pre">&quot;orders&quot;,</span> <span class="pre">&quot;ws_url&quot;:</span> <span class="pre">&quot;wss://example.com/mine&quot;}</span></code>
+in <code class="docutils literal notranslate"><span class="pre">tables</span></code>. Entries without a URL use <code class="docutils literal notranslate"><span class="pre">config[&quot;ws_url&quot;]</span></code>.</p>
+<p>Give each table a unique name across the workspace. Saved layouts use those names, so you can
+move a table to another server by changing its <code class="docutils literal notranslate"><span class="pre">ws_url</span></code>. The panel shares one connection per
+URL. If a connection fails, the other server’s tables remain usable. The panel keeps the missing
+tabs in saved layouts and restores them when that connection recovers.</p>
+<p>The panel does not join tables across servers.</p>
+</section>
 <section id="mirror-a-table-into-a-local-worker">
 <h2>Mirror a table into a local worker<a class="headerlink" href="#mirror-a-table-into-a-local-worker" title="Link to this heading">¶</a></h2>
 <p>For tables that are read-heavy in the browser, mirror them client-side with a per-table
@@ -635,6 +684,9 @@ server, and <code class="docutils literal notranslate"><span class="pre">.worker
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#persist-user-edited-layouts">Persist user-edited layouts</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
+    <a href="#show-tables-from-multiple-servers">Show tables from multiple servers</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#mirror-a-table-into-a-local-worker">Mirror a table into a local worker</a>

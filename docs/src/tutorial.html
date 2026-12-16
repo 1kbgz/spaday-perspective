@@ -139,40 +139,28 @@
 <p>In this tutorial, you will serve a named Perspective table and display it in a spaday component tree.</p>
 <section id="install-the-packages">
 <h2>Install the packages<a class="headerlink" href="#install-the-packages" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"spaday[examples]"</span><span class="w"> </span>spaday-perspective<span class="w"> </span><span class="s2">"perspective-python&gt;=4.5,&lt;4.6"</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"spaday-perspective[examples]"</span>
 </pre></div>
 </div>
 </section>
 <section id="create-the-server-and-table">
 <h2>Create the server and table<a class="headerlink" href="#create-the-server-and-table" title="Link to this heading">¶</a></h2>
 <p>Save this as <code class="docutils literal notranslate"><span class="pre">market_app.py</span></code>:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">perspective</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">uvicorn</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">perspective.handlers.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveStarletteHandler</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">uvicorn</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">spaday.backends.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">serve</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveViewer</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">starlette.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocketRoute</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">starlette.websockets</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocket</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveServer</span><span class="p">,</span> <span class="n">PerspectiveViewer</span>
 
-<span class="n">server</span> <span class="o">=</span> <span class="n">perspective</span><span class="o">.</span><span class="n">Server</span><span class="p">()</span>
-<span class="n">client</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">new_local_client</span><span class="p">()</span>
-<span class="n">client</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
+<span class="n">server</span> <span class="o">=</span> <span class="n">PerspectiveServer</span><span class="p">()</span>
+<span class="n">trades</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
     <span class="p">[</span>
         <span class="p">{</span><span class="s2">"symbol"</span><span class="p">:</span> <span class="s2">"AAPL"</span><span class="p">,</span> <span class="s2">"quantity"</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mf">211.10</span><span class="p">},</span>
         <span class="p">{</span><span class="s2">"symbol"</span><span class="p">:</span> <span class="s2">"MSFT"</span><span class="p">,</span> <span class="s2">"quantity"</span><span class="p">:</span> <span class="mi">75</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mf">503.02</span><span class="p">},</span>
     <span class="p">],</span>
     <span class="n">name</span><span class="o">=</span><span class="s2">"trades"</span><span class="p">,</span>
 <span class="p">)</span>
-
-
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">perspective_socket</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="k">await</span> <span class="n">PerspectiveStarletteHandler</span><span class="p">(</span>
-        <span class="n">perspective_server</span><span class="o">=</span><span class="n">server</span><span class="p">,</span>
-        <span class="n">websocket</span><span class="o">=</span><span class="n">websocket</span><span class="p">,</span>
-    <span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
 </pre></div>
 </div>
-<p>Perspective owns this websocket and the bulk table data carried by it.</p>
+<p><code class="docutils literal notranslate"><span class="pre">server.route()</span></code> serves the tables on <code class="docutils literal notranslate"><span class="pre">/perspective</span></code>. Keep the native <code class="docutils literal notranslate"><span class="pre">trades</span></code> table to update its rows.</p>
 </section>
 <section id="add-the-panel">
 <h2>Add the panel<a class="headerlink" href="#add-the-panel" title="Link to this heading">¶</a></h2>
@@ -190,19 +178,15 @@
 <span class="p">}</span>
 
 <span class="n">panel</span> <span class="o">=</span> <span class="n">PerspectiveViewer</span><span class="p">(</span>
-    <span class="n">config</span><span class="o">=</span><span class="p">{</span>
-        <span class="s2">"ws_url"</span><span class="p">:</span> <span class="s2">"/perspective"</span><span class="p">,</span>
-        <span class="s2">"tables"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"trades"</span><span class="p">],</span>
-        <span class="s2">"workspace"</span><span class="p">:</span> <span class="n">layout</span><span class="p">,</span>
-    <span class="p">},</span>
+    <span class="n">tables</span><span class="o">=</span><span class="p">[</span><span class="n">server</span><span class="p">[</span><span class="s2">"trades"</span><span class="p">]],</span>
+    <span class="n">workspace</span><span class="o">=</span><span class="n">layout</span><span class="p">,</span>
     <span class="n">theme</span><span class="o">=</span><span class="s2">"light"</span><span class="p">,</span>
-    <span class="n">style</span><span class="o">=</span><span class="s2">"height: 32rem"</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="p">)</span><span class="o">.</span><span class="n">style</span><span class="p">(</span><span class="n">display</span><span class="o">=</span><span class="s2">"block"</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="s2">"32rem"</span><span class="p">)</span>
 
 <span class="n">app</span> <span class="o">=</span> <span class="n">serve</span><span class="p">(</span>
     <span class="n">panel</span><span class="p">,</span>
     <span class="n">packages</span><span class="o">=</span><span class="p">[</span><span class="s2">"perspective"</span><span class="p">],</span>
-    <span class="n">routes</span><span class="o">=</span><span class="p">[</span><span class="n">WebSocketRoute</span><span class="p">(</span><span class="s2">"/perspective"</span><span class="p">,</span> <span class="n">perspective_socket</span><span class="p">)],</span>
+    <span class="n">routes</span><span class="o">=</span><span class="p">[</span><span class="n">server</span><span class="o">.</span><span class="n">route</span><span class="p">()],</span>
 <span class="p">)</span>
 
 <span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>

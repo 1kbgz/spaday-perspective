@@ -119,6 +119,9 @@
     </button>
     <div id="fd-toc-mobile" hidden><ul class="fd-toc-list">
   <li class="fd-toc-item" data-depth="1">
+    <a href="#perspectiveserver">PerspectiveServer</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#perspectiveviewer">PerspectiveViewer</a>
   </li>
   <li class="fd-toc-item" data-depth="2">
@@ -145,6 +148,9 @@
   <li class="fd-toc-item" data-depth="1">
     <a href="#events">Events</a>
   </li>
+  <li class="fd-toc-item" data-depth="2">
+    <a href="#workspace-readiness">Workspace readiness</a>
+  </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#methods">Methods</a>
   </li>
@@ -166,10 +172,50 @@
       <div class="fd-prose">
   <section class="tex2jax_ignore mathjax_ignore" id="api-reference">
 <h1>API reference<a class="headerlink" href="#api-reference" title="Link to this heading">¶</a></h1>
+<section id="perspectiveserver">
+<h2><code class="docutils literal notranslate"><span class="pre">PerspectiveServer</span></code><a class="headerlink" href="#perspectiveserver" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">PerspectiveServer(path=&quot;/perspective&quot;,</span> <span class="pre">*,</span> <span class="pre">server=None,</span> <span class="pre">resolve=None)</span></code> creates a native
+<code class="docutils literal notranslate"><span class="pre">perspective.Server</span></code> by default. Supply a local websocket path. For an existing server pass
+<code class="docutils literal notranslate"><span class="pre">server=</span></code>. To choose a server per connection pass <code class="docutils literal notranslate"><span class="pre">resolve=</span></code> instead.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Member</p></th>
+<th class="head"><p>Behavior</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">path</span></code></p></td>
+<td><p>Websocket path shared by the route and table references.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">server</span></code></p></td>
+<td><p>Native shared <code class="docutils literal notranslate"><span class="pre">perspective.Server</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">client</span></code></p></td>
+<td><p>Native local client for the shared server.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">table(data,</span> <span class="pre">*,</span> <span class="pre">name,</span> <span class="pre">**options)</span></code></p></td>
+<td><p>Calls <code class="docutils literal notranslate"><span class="pre">client.table()</span></code> and returns the native table. Options such as <code class="docutils literal notranslate"><span class="pre">index</span></code>, <code class="docutils literal notranslate"><span class="pre">limit</span></code>, and <code class="docutils literal notranslate"><span class="pre">metadata</span></code> pass through.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">server[name]</span></code></p></td>
+<td><p>Returns a fresh <code class="docutils literal notranslate"><span class="pre">{&quot;name&quot;:</span> <span class="pre">name,</span> <span class="pre">&quot;ws_url&quot;:</span> <span class="pre">server.path}</span></code> mapping without opening a table.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">route()</span></code></p></td>
+<td><p>Returns a Starlette <code class="docutils literal notranslate"><span class="pre">WebSocketRoute</span></code> for <code class="docutils literal notranslate"><span class="pre">serve(...,</span> <span class="pre">routes=[server.route()])</span></code>. Requires Starlette.</p></td>
+</tr>
+</tbody>
+</table>
+<p>A synchronous or asynchronous <code class="docutils literal notranslate"><span class="pre">resolve(websocket)</span></code> returns a native <code class="docutils literal notranslate"><span class="pre">perspective.Server</span></code> or
+<code class="docutils literal notranslate"><span class="pre">None</span></code> to deny access. The application owns the servers and their lifetime. On a resolved route
+<code class="docutils literal notranslate"><span class="pre">server</span></code>, <code class="docutils literal notranslate"><span class="pre">client</span></code>, and <code class="docutils literal notranslate"><span class="pre">table()</span></code> raise <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> because no single server hosts the route.
+See <a class="reference internal" href="how-to.html#show-tables-from-multiple-servers"><span class="std std-ref">Show tables from multiple servers</span></a>.</p>
+</section>
 <section id="perspectiveviewer">
 <h2><code class="docutils literal notranslate"><span class="pre">PerspectiveViewer</span></code><a class="headerlink" href="#perspectiveviewer" title="Link to this heading">¶</a></h2>
 <p>Tag: <code class="docutils literal notranslate"><span class="pre">&lt;perspective-panel&gt;</span></code>. <code class="docutils literal notranslate"><span class="pre">PerspectiveViewer</span></code> aliases the existing validated <code class="docutils literal notranslate"><span class="pre">PerspectivePanel</span></code>
-class; both imports serialize to the same tag. The wrapper manages a multi-panel workspace.</p>
+class. Both imports serialize to the same tag. The wrapper manages a multi-panel workspace.</p>
+<p>The Python constructor accepts <code class="docutils literal notranslate"><span class="pre">tables=</span></code> and <code class="docutils literal notranslate"><span class="pre">workspace=</span></code> as shortcuts for those keys in <code class="docutils literal notranslate"><span class="pre">config</span></code>.
+Combine them with other settings such as <code class="docutils literal notranslate"><span class="pre">config={&quot;wait_for_table&quot;:</span> <span class="pre">True}</span></code>. Supplying the same
+setting twice raises <code class="docutils literal notranslate"><span class="pre">TypeError</span></code>, including <code class="docutils literal notranslate"><span class="pre">workspace=</span></code> with <code class="docutils literal notranslate"><span class="pre">config[&quot;layout&quot;]</span></code>.</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Prop</p></th>
@@ -325,11 +371,11 @@ while <code class="docutils literal notranslate"><span class="pre">closeTablePan
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ws_url</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
-<td><p>Perspective websocket URL; relative URLs use the current host.</p></td>
+<td><p>Default Perspective websocket URL. Relative URLs use the current host.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ws_name</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
-<td><p>Name of the websocket client, <code class="docutils literal notranslate"><span class="pre">server</span></code> by default. A panel config’s <code class="docutils literal notranslate"><span class="pre">client</span></code> refers to it, and a second <code class="docutils literal notranslate"><span class="pre">ws_url</span></code> on the page needs its own.</p></td>
+<td><p>Name of the default client, <code class="docutils literal notranslate"><span class="pre">server</span></code> by default. Use distinct names for separate panels with different default URLs. The panel names additional clients automatically.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">local</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">bool</span></code></p></td>
@@ -337,7 +383,7 @@ while <code class="docutils literal notranslate"><span class="pre">closeTablePan
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tables</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">list</span></code></p></td>
-<td><p>Table names (<code class="docutils literal notranslate"><span class="pre">str</span></code>), or <code class="docutils literal notranslate"><span class="pre">{name,</span> <span class="pre">architecture,</span> <span class="pre">index,</span> <span class="pre">limit}</span></code> mappings for per-table architecture.</p></td>
+<td><p>Unique table names (<code class="docutils literal notranslate"><span class="pre">str</span></code>) or <code class="docutils literal notranslate"><span class="pre">{name,</span> <span class="pre">ws_url,</span> <span class="pre">architecture,</span> <span class="pre">index,</span> <span class="pre">limit}</span></code> mappings. Only <code class="docutils literal notranslate"><span class="pre">name</span></code> is required. An omitted <code class="docutils literal notranslate"><span class="pre">ws_url</span></code> uses the default URL.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">default_architecture</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">str</span></code></p></td>
@@ -361,7 +407,7 @@ while <code class="docutils literal notranslate"><span class="pre">closeTablePan
 </tr>
 </tbody>
 </table>
-<p>Changing <code class="docutils literal notranslate"><span class="pre">ws_url</span></code> opens a new client connection. Changing the serialized <code class="docutils literal notranslate"><span class="pre">workspace</span></code> restores the viewer’s panels.
+<p>Each distinct URL gets one shared client. Changing a table’s URL rebinds its panels by name. Changing the serialized <code class="docutils literal notranslate"><span class="pre">workspace</span></code> restores the viewer’s panels.
 The wrapper queues asynchronous changes in assignment order.</p>
 <p>For a <code class="docutils literal notranslate"><span class="pre">client-server</span></code> mirror, omitted <code class="docutils literal notranslate"><span class="pre">index</span></code> and <code class="docutils literal notranslate"><span class="pre">limit</span></code> options are inherited from the source table.
 Explicit options apply to the local copy, except that <code class="docutils literal notranslate"><span class="pre">limit</span></code> is ignored with a warning when the
@@ -528,12 +574,24 @@ The schema itself is not saved and survives restores.</p>
 <code class="docutils literal notranslate"><span class="pre">perspective-active-panel-update</span></code>, <code class="docutils literal notranslate"><span class="pre">perspective-command</span></code>, and <code class="docutils literal notranslate"><span class="pre">perspective-agent-tool</span></code>.
 <code class="docutils literal notranslate"><span class="pre">perspective-config-update</span></code> fires on user edits (layout drags, view changes, filters). A handler can
 call <code class="docutils literal notranslate"><span class="pre">saveWorkspace()</span></code> to capture the whole workspace for persistence; the event payload is not a
-workspace token. Two wrapper lifecycle events complete the picture:
-<code class="docutils literal notranslate"><span class="pre">perspective-ready</span></code> fires once, after the panel has connected, loaded its tables, and applied and
-rendered its initial workspace config — the signal to dismiss a branded startup overlay — and
-<code class="docutils literal notranslate"><span class="pre">perspective-error</span></code> fires when a config apply fails (connection, mirror, or restore), with the error
-in <code class="docutils literal notranslate"><span class="pre">detail</span></code>, so a host can swap its loader for an error state. The cancelable <code class="docutils literal notranslate"><span class="pre">*-before</span></code> events are not re-dispatched; attach to
-the viewer directly for those.</p>
+workspace token. Attach listeners for cancelable <code class="docutils literal notranslate"><span class="pre">*-before</span></code> events to the viewer directly.</p>
+<section id="workspace-readiness">
+<h3>Workspace readiness<a class="headerlink" href="#workspace-readiness" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">perspective-ready</span></code> fires once after all configured servers connect, tables load, and the workspace renders.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">perspective-partial-ready</span></code> fires once if the initial workspace renders with some servers unavailable.
+<code class="docutils literal notranslate"><span class="pre">detail.failed_urls</span></code> lists their resolved URLs. If those servers recover, <code class="docutils literal notranslate"><span class="pre">perspective-ready</span></code> fires.
+Neither event fires while all sources are unavailable.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">perspective-error</span></code> reports the error in <code class="docutils literal notranslate"><span class="pre">detail</span></code>. Connection and mirror failures include
+<code class="docutils literal notranslate"><span class="pre">detail.ws_url</span></code>. A WebSocket close also reports <code class="docutils literal notranslate"><span class="pre">detail.code</span></code>.</p></li>
+</ul>
+<p>Listen for both readiness events to enable controls such as <strong>Save</strong> as soon as the workspace
+is usable. A saved layout includes tabs from unavailable servers.</p>
+<p>The panel retries failed connections independently with a delay of up to 30 seconds.
+A policy close (1008) stops automatic retries for that URL. After authorization changes,
+reload the page or remove the URL from the config and add it again. Browsers can report
+an HTTP rejection during the handshake as 1006, which the panel treats as a network failure.</p>
+</section>
 </section>
 <section id="methods">
 <h2>Methods<a class="headerlink" href="#methods" title="Link to this heading">¶</a></h2>
@@ -731,6 +789,9 @@ Initial loads and structural changes still include upstream panel construction a
       <path class="fd-toc-thumb" fill="none" />
     </svg><ul class="fd-toc-list">
   <li class="fd-toc-item" data-depth="1">
+    <a href="#perspectiveserver">PerspectiveServer</a>
+  </li>
+  <li class="fd-toc-item" data-depth="1">
     <a href="#perspectiveviewer">PerspectiveViewer</a>
   </li>
   <li class="fd-toc-item" data-depth="2">
@@ -756,6 +817,9 @@ Initial loads and structural changes still include upstream panel construction a
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#events">Events</a>
+  </li>
+  <li class="fd-toc-item" data-depth="2">
+    <a href="#workspace-readiness">Workspace readiness</a>
   </li>
   <li class="fd-toc-item" data-depth="1">
     <a href="#methods">Methods</a>

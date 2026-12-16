@@ -173,19 +173,15 @@ workspace element since Perspective 5), datagrid, themes, and viewer WASM.</p>
 <h1>Quick example<a class="headerlink" href="#quick-example" title="Link to this heading">¶</a></h1>
 <p>This complete app serves a live Perspective table. <strong>Add trade</strong> streams a new row into the grid,
 the select switches between flat and grouped layouts, and the checkbox changes the viewer theme.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">perspective</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">perspective.handlers.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveStarletteHandler</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">starlette.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONResponse</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">starlette.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Route</span><span class="p">,</span> <span class="n">WebSocketRoute</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">starlette.websockets</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocket</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">starlette.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">starlette.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Route</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">spaday</span><span class="w"> </span><span class="kn">import</span> <span class="n">CallEndpoint</span><span class="p">,</span> <span class="n">cond</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">eq</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">obj</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">spaday.backends.starlette</span><span class="w"> </span><span class="kn">import</span> <span class="n">serve</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveViewer</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">spaday_perspective</span><span class="w"> </span><span class="kn">import</span> <span class="n">PerspectiveServer</span><span class="p">,</span> <span class="n">PerspectiveViewer</span>
 
-<span class="n">server</span> <span class="o">=</span> <span class="n">perspective</span><span class="o">.</span><span class="n">Server</span><span class="p">()</span>
-<span class="n">client</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">new_local_client</span><span class="p">()</span>
-<span class="n">trades</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
+<span class="n">server</span> <span class="o">=</span> <span class="n">PerspectiveServer</span><span class="p">()</span>
+<span class="n">trades</span> <span class="o">=</span> <span class="n">server</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
     <span class="p">[</span>
         <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"symbol"</span><span class="p">:</span> <span class="s2">"AAPL"</span><span class="p">,</span> <span class="s2">"side"</span><span class="p">:</span> <span class="s2">"buy"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mf">211.10</span><span class="p">},</span>
         <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"symbol"</span><span class="p">:</span> <span class="s2">"MSFT"</span><span class="p">,</span> <span class="s2">"side"</span><span class="p">:</span> <span class="s2">"sell"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mf">503.02</span><span class="p">},</span>
@@ -211,10 +207,6 @@ the select switches between flat and grouped layouts, and the checkbox changes t
     <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">({</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">next_id</span><span class="p">})</span>
 
 
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">perspective_socket</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
-    <span class="k">await</span> <span class="n">PerspectiveStarletteHandler</span><span class="p">(</span><span class="n">perspective_server</span><span class="o">=</span><span class="n">server</span><span class="p">,</span> <span class="n">websocket</span><span class="o">=</span><span class="n">websocket</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">layout</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">grouped</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
     <span class="n">viewer</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"table"</span><span class="p">:</span> <span class="s2">"trades"</span><span class="p">,</span> <span class="s2">"plugin"</span><span class="p">:</span> <span class="s2">"Datagrid"</span><span class="p">,</span> <span class="s2">"columns"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"symbol"</span><span class="p">,</span> <span class="s2">"side"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">]}</span>
     <span class="k">if</span> <span class="n">grouped</span><span class="p">:</span>
@@ -232,8 +224,7 @@ the select switches between flat and grouped layouts, and the checkbox changes t
         <span class="s2">"config"</span><span class="p">,</span>
         <span class="n">obj</span><span class="p">(</span>
             <span class="p">{</span>
-                <span class="s2">"ws_url"</span><span class="p">:</span> <span class="s2">"/perspective"</span><span class="p">,</span>
-                <span class="s2">"tables"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"trades"</span><span class="p">],</span>
+                <span class="s2">"tables"</span><span class="p">:</span> <span class="p">[</span><span class="n">server</span><span class="p">[</span><span class="s2">"trades"</span><span class="p">]],</span>
                 <span class="s2">"workspace"</span><span class="p">:</span> <span class="n">cond</span><span class="p">(</span><span class="n">eq</span><span class="p">(</span><span class="n">field</span><span class="p">(</span><span class="s2">"view"</span><span class="p">),</span> <span class="s2">"grouped"</span><span class="p">),</span> <span class="n">layout</span><span class="p">(</span><span class="n">grouped</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">layout</span><span class="p">()),</span>
             <span class="p">}</span>
         <span class="p">),</span>
@@ -261,14 +252,16 @@ the select switches between flat and grouped layouts, and the checkbox changes t
     <span class="n">store</span><span class="o">=</span><span class="p">{</span><span class="s2">"view"</span><span class="p">:</span> <span class="s2">"blotter"</span><span class="p">,</span> <span class="s2">"dark"</span><span class="p">:</span> <span class="kc">False</span><span class="p">},</span>
     <span class="n">routes</span><span class="o">=</span><span class="p">[</span>
         <span class="n">Route</span><span class="p">(</span><span class="s2">"/api/trades"</span><span class="p">,</span> <span class="n">add_trade</span><span class="p">,</span> <span class="n">methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"POST"</span><span class="p">]),</span>
-        <span class="n">WebSocketRoute</span><span class="p">(</span><span class="s2">"/perspective"</span><span class="p">,</span> <span class="n">perspective_socket</span><span class="p">),</span>
+        <span class="n">server</span><span class="o">.</span><span class="n">route</span><span class="p">(),</span>
     <span class="p">],</span>
 <span class="p">)</span>
 </pre></div>
 </div>
 <p>Save this as <code class="docutils literal notranslate"><span class="pre">app.py</span></code>, then run
-<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">spaday-perspective</span> <span class="pre">perspective-python</span> <span class="pre">starlette</span> <span class="pre">uvicorn</span></code> and <code class="docutils literal notranslate"><span class="pre">uvicorn</span> <span class="pre">app:app</span></code>.
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;spaday-perspective[examples]&quot;</span></code> and <code class="docutils literal notranslate"><span class="pre">uvicorn</span> <span class="pre">app:app</span></code>.
 Open <a class="reference external" href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">server.table()</span></code> returns a native Perspective table. <code class="docutils literal notranslate"><span class="pre">server[&quot;trades&quot;]</span></code> supplies its name and websocket path to
+the viewer. A workspace can also <a class="reference internal" href="docs/src/how-to.html#show-tables-from-multiple-servers"><span class="std std-ref">show tables from multiple servers</span></a>.</p>
 <p>This keeps Perspective’s bulk data on its native websocket. A spaday/transports model only needs to
 carry the small serializable connection/layout config. Replacing <code class="docutils literal notranslate"><span class="pre">config</span></code> reconnects when <code class="docutils literal notranslate"><span class="pre">ws_url</span></code>
 changes and restores changed layouts; <code class="docutils literal notranslate"><span class="pre">theme</span></code> accepts <code class="docutils literal notranslate"><span class="pre">light</span></code>, <code class="docutils literal notranslate"><span class="pre">dark</span></code>, or a Perspective theme name.</p>
