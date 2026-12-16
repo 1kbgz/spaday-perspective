@@ -169,14 +169,14 @@
               "type": {
                 "text": "CustomEvent"
               },
-              "description": "One-shot: the panel connected, loaded its tables, and applied and rendered its initial workspace config."
+              "description": "Fires once after all configured servers connect, tables load, and the initial workspace renders."
             },
             {
               "name": "perspective-error",
               "type": {
                 "text": "CustomEvent"
               },
-              "description": "A config apply failed (connection, mirror, or restore); detail carries the error."
+              "description": "The panel could not connect, mirror a table, or apply a config. The error in detail includes ws_url for connection and mirror failures."
             },
             {
               "name": "perspective-copy-error",

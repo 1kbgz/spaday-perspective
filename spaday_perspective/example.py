@@ -32,11 +32,9 @@ IS_PYODIDE = sys.platform == "emscripten"
 
 if not IS_PYODIDE:
     import perspective
-    from perspective.handlers.starlette import PerspectiveStarletteHandler
     from starlette.routing import WebSocketRoute
-    from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from spaday_perspective import EditMode, PerspectiveViewer, package
+from spaday_perspective import EditMode, PerspectiveServer, PerspectiveViewer, package
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -57,9 +55,8 @@ if IS_PYODIDE:
     perspective_server = None
     trades = None
 else:
-    perspective_server = perspective.Server(name="spaday-perspective example")
-    perspective_client = perspective_server.new_local_client()
-    trades = perspective_client.table(
+    perspective_server = PerspectiveServer(server=perspective.Server(name="spaday-perspective example"))
+    trades = perspective_server.table(
         {
             "id": "integer",
             "time": "string",
@@ -196,15 +193,6 @@ async def copy_trade(request):
     return JSONResponse({"message": f"Copied trade {key} to form", **{name: trade[name] for name in ("symbol", "side", "quantity")}})
 
 
-if not IS_PYODIDE:
-
-    async def perspective_socket(websocket: WebSocket) -> None:
-        try:
-            await PerspectiveStarletteHandler(perspective_server=perspective_server, websocket=websocket).run()
-        except WebSocketDisconnect:
-            pass
-
-
 def layout(*, grouped: bool = False) -> dict:
     viewer = {
         "table": "trades",
@@ -261,7 +249,7 @@ panel = (
         "config",
         obj(
             {
-                **({"local": True} if IS_PYODIDE else {"ws_url": "/perspective"}),
+                **({"local": True} if perspective_server is None else {"ws_url": perspective_server.path}),
                 "tables": ["trades"],
                 "panel_defaults": {"trades": layout()["panels"]["market"]},
                 "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
@@ -550,10 +538,10 @@ routes = [
     Route("/api/trades/delete", delete_trade, methods=["POST"]),
     Route("/api/trades/copy", copy_trade, methods=["POST"]),
 ]
-if not IS_PYODIDE:
+if perspective_server is not None:
     routes[:0] = [
         WebSocketRoute("/ws", transports.ws_endpoint(transport_server)),
-        WebSocketRoute("/perspective", perspective_socket),
+        perspective_server.route(),
     ]
 
 initial_store = {"view": "blotter", "dark": False, "symbol": "AAPL", "side": "Buy", "quantity": 100, "find_column": "symbol", "find_value": ""}
