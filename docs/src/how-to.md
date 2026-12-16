@@ -140,10 +140,10 @@ selected cells, and so on. Omit `panel` to export the active panel. Filters and 
 
 ## Stream rows from Python
 
-Keep the table returned by `client.table()`, then update it whenever application data changes:
+Keep the table returned by `server.table()`, then update it whenever application data changes:
 
 ```python
-trades = client.table(schema, limit=1_000, name="trades")
+trades = server.table(schema, limit=1_000, name="trades")
 
 trades.update(
     [
@@ -164,9 +164,11 @@ spaday store.
 Name the server and describe its tables when you create them:
 
 ```python
-server = perspective.Server(name="Trading")
-client = server.new_local_client()
-trades = client.table(
+import perspective
+from spaday_perspective import PerspectiveServer
+
+server = PerspectiveServer(server=perspective.Server(name="Trading"))
+trades = server.table(
     schema,
     name="trades",
     metadata={
@@ -190,7 +192,7 @@ from spaday import CallEndpoint, event_prop, obj
 from spaday.backends.starlette import serve
 from spaday_perspective import PerspectiveViewer, package
 
-orders = client.table(rows, name="orders", index="id")
+orders = server.table(rows, name="orders", index="id")
 panel = PerspectiveViewer(id="orders", config=config).on(
     "perspective-command",
     CallEndpoint("POST", "/orders/delete", obj({"id": event_prop("detail.context.hit.id")}), result="reply"),
@@ -366,6 +368,55 @@ panel.on(
 
 Give the wrapper `id="workspace"`. Serve the stored token back through `config["workspace"]` on
 the next load.
+
+## Show tables from multiple servers
+
+Use a shared server for quotes and select a separate server for each user's orders.
+This example assumes authentication middleware has populated `websocket.user` and the app
+has a mapping called `order_servers` from user identities to native `perspective.Server`
+instances. Each of those servers hosts its own `orders` table.
+
+```python
+from spaday.backends.starlette import serve
+from spaday_perspective import PerspectiveServer, PerspectiveViewer
+
+shared = PerspectiveServer("/shared")
+shared.table(quotes, name="quotes")
+
+
+def orders_for(websocket):
+    if websocket.user.is_authenticated:
+        return order_servers.get(websocket.user.identity)
+    return None
+
+
+private = PerspectiveServer("/mine", resolve=orders_for)
+panel = PerspectiveViewer(
+    tables=[shared["quotes"], private["orders"] | {"architecture": "client-server"}],
+    workspace={
+        "layout": {"type": "tab-layout", "tabs": ["quotes", "orders"]},
+        "panels": {"quotes": {"table": "quotes"}, "orders": {"table": "orders"}},
+    },
+).style(display="block", height="32rem")
+
+app = serve(panel, packages=["perspective"], routes=[shared.route(), private.route()])
+```
+
+The resolver runs before each WebSocket upgrade, including reconnects. If it returns `None`,
+the route upgrades the socket only to send close code 1008. It skips Perspective session creation
+and the panel stops retrying that URL.
+Enforce authentication and origin checks in your application. A connected client can access all
+tables on its server. See [Perspective's security model](https://github.com/perspective-dev/perspective/blob/master/SECURITY.md).
+
+For an external server, pass a mapping such as `{"name": "orders", "ws_url": "wss://example.com/mine"}`
+in `tables`. Entries without a URL use `config["ws_url"]`.
+
+Give each table a unique name across the workspace. Saved layouts use those names, so you can
+move a table to another server by changing its `ws_url`. The panel shares one connection per
+URL. If a connection fails, the other server's tables remain usable. The panel keeps the missing
+tabs in saved layouts and restores them when that connection recovers.
+
+The panel does not join tables across servers.
 
 ## Mirror a table into a local worker
 

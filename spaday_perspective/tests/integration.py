@@ -19,14 +19,12 @@ from pathlib import Path
 
 import perspective
 import uvicorn
-from perspective.handlers.starlette import PerspectiveStarletteHandler
 from spaday import Component, ComponentPackage, ComponentSchema, PropertySchema, check_script, element
-from spaday.backends.starlette import serve
+from spaday.backends.starlette import mount, serve
 from starlette.responses import PlainTextResponse
-from starlette.routing import Route, WebSocketRoute
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.routing import Route
 
-from spaday_perspective import PerspectivePanel, package as perspective_package
+from spaday_perspective import PerspectivePanel, PerspectiveServer, package as perspective_package
 
 ROWS = [
     {"symbol": "AAPL", "quantity": 120, "price": 191.2},
@@ -34,9 +32,8 @@ ROWS = [
     {"symbol": "NVDA", "quantity": 240, "price": 122.9},
 ]
 
-perspective_server = perspective.Server()
-perspective_client = perspective_server.new_local_client()
-perspective_client.table(
+shared = PerspectiveServer()
+shared.table(
     {"symbol": "string", "quantity": "integer", "price": "float"},
     name="positions",
     index="symbol",
@@ -71,7 +68,7 @@ page = element("div", id="app").child(
         PerspectivePanel(
             id="panel",
             config={
-                "ws_url": "/perspective",
+                "ws_url": shared.path,
                 "tables": ["positions"],
                 "layout": {
                     "layout": {"type": "tab-layout", "tabs": ["positions"]},
@@ -86,11 +83,19 @@ page = element("div", id="app").child(
 )
 
 
-async def perspective_socket(websocket: WebSocket) -> None:
-    try:
-        await PerspectiveStarletteHandler(perspective_server=perspective_server, websocket=websocket).run()
-    except WebSocketDisconnect:
-        pass
+# Test sessions with different data under the same private table name.
+sessions = {}
+for session, owner in (("s1", "Alice"), ("s2", "Bob")):
+    server = perspective.Server()
+    server.new_local_client().table([{"owner": owner}], name="orders")
+    sessions[session] = server
+
+
+async def resolve_orders(websocket):
+    return sessions.get(websocket.cookies.get("session"))
+
+
+private = PerspectiveServer("/mine", resolve=resolve_orders)
 
 
 async def conformance(request) -> PlainTextResponse:
@@ -102,10 +107,25 @@ app = serve(
     page,
     packages=PACKAGES,
     routes=[
-        WebSocketRoute("/perspective", perspective_socket),
+        shared.route(),
+        private.route(),
         Route("/conformance.js", conformance),
     ],
     title="spaday-perspective downstream integration",
+)
+
+mount(
+    app,
+    PerspectivePanel(
+        id="accounts",
+        tables=[shared["positions"], private["orders"] | {"architecture": "client-server"}],
+        workspace={
+            "layout": {"type": "tab-layout", "tabs": ["positions", "orders"]},
+            "panels": {"positions": {"table": "positions"}, "orders": {"table": "orders"}},
+        },
+    ).style(display="block", width="640px", height="240px"),
+    prefix="/accounts",
+    packages=[perspective_package],
 )
 
 if __name__ == "__main__":

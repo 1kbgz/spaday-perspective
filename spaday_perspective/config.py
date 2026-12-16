@@ -112,13 +112,20 @@ def validate_config(config):
         raise ValueError("config.default_architecture: expected server or client-server")
     if "tables" in config:
         _check(config["tables"], "array", "config.tables")
+        names = set()
         for i, table in enumerate(config["tables"]):
             path = f"config.tables[{i}]"
+            if not isinstance(table, str):
+                _check(table, "object", path)
+            name = table if isinstance(table, str) else table.get("name")
+            _check(name, "string", path if isinstance(table, str) else f"{path}.name")
+            if name in names:
+                raise ValueError(f"{path}: duplicate table name {name!r}")
+            names.add(name)
             if isinstance(table, str):
-                _check(table, "string", path)
                 continue
-            _check(table, "object", path)
-            _check(table.get("name"), "string", f"{path}.name")
+            if "ws_url" in table:
+                _check(table["ws_url"], "string", f"{path}.ws_url")
             if "architecture" in table and table["architecture"] not in ("server", "client-server"):
                 raise ValueError(f"{path}.architecture: expected server or client-server")
     for key in ("workspace", "layout"):

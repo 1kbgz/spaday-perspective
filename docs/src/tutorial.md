@@ -5,7 +5,7 @@ In this tutorial, you will serve a named Perspective table and display it in a s
 ## Install the packages
 
 ```bash
-pip install "spaday[examples]" spaday-perspective "perspective-python>=4.5,<4.6"
+pip install "spaday-perspective[examples]"
 ```
 
 ## Create the server and table
@@ -13,33 +13,21 @@ pip install "spaday[examples]" spaday-perspective "perspective-python>=4.5,<4.6"
 Save this as `market_app.py`:
 
 ```python
-import perspective
 import uvicorn
-from perspective.handlers.starlette import PerspectiveStarletteHandler
 from spaday.backends.starlette import serve
-from spaday_perspective import PerspectiveViewer
-from starlette.routing import WebSocketRoute
-from starlette.websockets import WebSocket
+from spaday_perspective import PerspectiveServer, PerspectiveViewer
 
-server = perspective.Server()
-client = server.new_local_client()
-client.table(
+server = PerspectiveServer()
+trades = server.table(
     [
         {"symbol": "AAPL", "quantity": 100, "price": 211.10},
         {"symbol": "MSFT", "quantity": 75, "price": 503.02},
     ],
     name="trades",
 )
-
-
-async def perspective_socket(websocket: WebSocket) -> None:
-    await PerspectiveStarletteHandler(
-        perspective_server=server,
-        websocket=websocket,
-    ).run()
 ```
 
-Perspective owns this websocket and the bulk table data carried by it.
+`server.route()` serves the tables on `/perspective`. Keep the native `trades` table to update its rows.
 
 ## Add the panel
 
@@ -59,19 +47,15 @@ layout = {
 }
 
 panel = PerspectiveViewer(
-    config={
-        "ws_url": "/perspective",
-        "tables": ["trades"],
-        "workspace": layout,
-    },
+    tables=[server["trades"]],
+    workspace=layout,
     theme="light",
-    style="height: 32rem",
-)
+).style(display="block", height="32rem")
 
 app = serve(
     panel,
     packages=["perspective"],
-    routes=[WebSocketRoute("/perspective", perspective_socket)],
+    routes=[server.route()],
 )
 
 if __name__ == "__main__":
