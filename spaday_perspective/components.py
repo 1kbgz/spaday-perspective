@@ -71,7 +71,6 @@ class PerspectivePanel(Component):
             "perspective-command",
             "perspective-agent-tool",
             "perspective-ready",
-            "perspective-partial-ready",
             "perspective-error",
             "perspective-copy-error",
         ),

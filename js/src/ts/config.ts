@@ -82,17 +82,11 @@ export function validateConfig(value: unknown, validator?: Validator): void {
   if ("tables" in value) {
     if (!Array.isArray(value.tables))
       throw new TypeError("config.tables: expected array");
-    const names = new Set<string>();
     value.tables.forEach((table, i) => {
       const path = `config.tables[${i}]`;
-      if (typeof table !== "string") object(table, path);
-      const name = typeof table === "string" ? table : table.name;
-      string(name, typeof table === "string" ? path : `${path}.name`);
-      if (names.has(name))
-        throw new TypeError(`${path}: duplicate table name '${name}'`);
-      names.add(name);
-      if (typeof table === "string") return;
-      if ("ws_url" in table) string(table.ws_url, `${path}.ws_url`);
+      if (typeof table === "string") return string(table, path);
+      object(table, path);
+      string(table.name, `${path}.name`);
       if (
         "architecture" in table &&
         !["server", "client-server"].includes(table.architecture as string)

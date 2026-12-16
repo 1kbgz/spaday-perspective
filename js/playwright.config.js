@@ -30,7 +30,7 @@ export default defineConfig({
     {
       name: "webkit-workspace",
       testMatch:
-        /(?:workspace|workspace-restores|config|config-defaults|example-find|commands|embedding|filter-restores|multi-server)\.spec\.js/,
+        /(?:workspace|workspace-restores|config|config-defaults|example-find|commands|embedding|filter-restores)\.spec\.js/,
       use: { ...devices["Desktop Safari"] },
     },
   ],

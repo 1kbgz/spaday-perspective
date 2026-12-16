@@ -1,33 +1,9 @@
 # API reference
 
-## `PerspectiveServer`
-
-`PerspectiveServer(path="/perspective", *, server=None, resolve=None)` creates a native
-`perspective.Server` by default. Supply a local websocket path. For an existing server pass
-`server=`. To choose a server per connection pass `resolve=` instead.
-
-| Member                            | Behavior                                                                                                            |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `path`                            | Websocket path shared by the route and table references.                                                            |
-| `server`                          | Native shared `perspective.Server`.                                                                                 |
-| `client`                          | Native local client for the shared server.                                                                          |
-| `table(data, *, name, **options)` | Calls `client.table()` and returns the native table. Options such as `index`, `limit`, and `metadata` pass through. |
-| `server[name]`                    | Returns a fresh `{"name": name, "ws_url": server.path}` mapping without opening a table.                            |
-| `route()`                         | Returns a Starlette `WebSocketRoute` for `serve(..., routes=[server.route()])`. Requires Starlette.                 |
-
-A synchronous or asynchronous `resolve(websocket)` returns a native `perspective.Server` or
-`None` to deny access. The application owns the servers and their lifetime. On a resolved route
-`server`, `client`, and `table()` raise `RuntimeError` because no single server hosts the route.
-See [Show tables from multiple servers](how-to.md#show-tables-from-multiple-servers).
-
 ## `PerspectiveViewer`
 
 Tag: `<perspective-panel>`. `PerspectiveViewer` aliases the existing validated `PerspectivePanel`
-class. Both imports serialize to the same tag. The wrapper manages a multi-panel workspace.
-
-The Python constructor accepts `tables=` and `workspace=` as shortcuts for those keys in `config`.
-Combine them with other settings such as `config={"wait_for_table": True}`. Supplying the same
-setting twice raises `TypeError`, including `workspace=` with `config["layout"]`.
+class; both imports serialize to the same tag. The wrapper manages a multi-panel workspace.
 
 | Prop          | Type        | Description                                                                                            |
 | ------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
@@ -109,17 +85,17 @@ while `closeTablePanels` removes every panel for a table, including master panel
 
 | Key                          | Type    | Description                                                                                                                                                                                                                  |
 | ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ws_url`                     | `str`   | Default Perspective websocket URL. Relative URLs use the current host.                                                                                                                                                       |
-| `ws_name`                    | `str`   | Name of the default client, `server` by default. Use distinct names for separate panels with different default URLs. The panel names additional clients automatically.                                                       |
+| `ws_url`                     | `str`   | Perspective websocket URL; relative URLs use the current host.                                                                                                                                                               |
+| `ws_name`                    | `str`   | Name of the websocket client, `server` by default. A panel config's `client` refers to it, and a second `ws_url` on the page needs its own.                                                                                  |
 | `local`                      | `bool`  | Load the page's own in-browser Perspective worker, the client `local`, for tables the page creates.                                                                                                                          |
-| `tables`                     | `list`  | Unique table names (`str`) or `{name, ws_url, architecture, index, limit}` mappings. Only `name` is required. An omitted `ws_url` uses the default URL.                                                                      |
+| `tables`                     | `list`  | Table names (`str`), or `{name, architecture, index, limit}` mappings for per-table architecture.                                                                                                                            |
 | `default_architecture`       | `str`   | `server` (default) or `client-server`, applied to `tables` entries without their own `architecture`.                                                                                                                         |
 | `workspace`                  | mapping | Workspace config accepted by `<perspective-viewer>.restoreWorkspace()`, plus optional `retained_panel_configs_by_table`.                                                                                                     |
 | `wait_for_table`             | `bool`  | Leave a panel whose `table` no loaded client hosts yet empty and pending until it is created, instead of erroring (the default).                                                                                             |
 | `panel_defaults`             | mapping | Table name to default panel configuration, such as `{"trades": {"title": "Trades", "columns": ["price"]}}`. Supplies the table picker and default configs; declared tables also support `openTablePanel`/`closeTablePanels`. |
 | `restore_selected_tabs_only` | `bool`  | Keep only the selected tab in each stack before restoring it. Hidden configured tables retain their settings for reopening. Default `False`.                                                                                 |
 
-Each distinct URL gets one shared client. Changing a table’s URL rebinds its panels by name. Changing the serialized `workspace` restores the viewer's panels.
+Changing `ws_url` opens a new client connection. Changing the serialized `workspace` restores the viewer's panels.
 The wrapper queues asynchronous changes in assignment order.
 
 For a `client-server` mirror, omitted `index` and `limit` options are inherited from the source table.
@@ -276,24 +252,12 @@ The viewer's observational events reach the panel as bubbling DOM events usable 
 `perspective-active-panel-update`, `perspective-command`, and `perspective-agent-tool`.
 `perspective-config-update` fires on user edits (layout drags, view changes, filters). A handler can
 call `saveWorkspace()` to capture the whole workspace for persistence; the event payload is not a
-workspace token. Attach listeners for cancelable `*-before` events to the viewer directly.
-
-### Workspace readiness
-
-- `perspective-ready` fires once after all configured servers connect, tables load, and the workspace renders.
-- `perspective-partial-ready` fires once if the initial workspace renders with some servers unavailable.
-  `detail.failed_urls` lists their resolved URLs. If those servers recover, `perspective-ready` fires.
-  Neither event fires while all sources are unavailable.
-- `perspective-error` reports the error in `detail`. Connection and mirror failures include
-  `detail.ws_url`. A WebSocket close also reports `detail.code`.
-
-Listen for both readiness events to enable controls such as **Save** as soon as the workspace
-is usable. A saved layout includes tabs from unavailable servers.
-
-The panel retries failed connections independently with a delay of up to 30 seconds.
-A policy close (1008) stops automatic retries for that URL. After authorization changes,
-reload the page or remove the URL from the config and add it again. Browsers can report
-an HTTP rejection during the handshake as 1006, which the panel treats as a network failure.
+workspace token. Two wrapper lifecycle events complete the picture:
+`perspective-ready` fires once, after the panel has connected, loaded its tables, and applied and
+rendered its initial workspace config — the signal to dismiss a branded startup overlay — and
+`perspective-error` fires when a config apply fails (connection, mirror, or restore), with the error
+in `detail`, so a host can swap its loader for an error state. The cancelable `*-before` events are not re-dispatched; attach to
+the viewer directly for those.
 
 ## Methods
 

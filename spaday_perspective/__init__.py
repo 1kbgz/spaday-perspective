@@ -5,7 +5,6 @@ from spaday import ComponentPackage
 
 from .config import Alignment, EditMode, Theme, validate_config
 from .panel import PerspectivePanel
-from .server import PerspectiveServer
 from .workspace import migrate_layout
 
 __version__ = "0.12.0"
@@ -44,7 +43,6 @@ __all__ = [
     "Alignment",
     "EditMode",
     "PerspectivePanel",
-    "PerspectiveServer",
     "PerspectiveViewer",
     "Theme",
     "migrate_layout",

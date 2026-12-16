@@ -13,7 +13,6 @@ import {
   type ClipboardViewer,
 } from "./clipboard.js";
 import { ICON_STYLES } from "./icons.js";
-import { connect, SocketClosed } from "./websocket.js";
 import { errorMessage, sameConfig, validateConfig } from "./config.js";
 import {
   migrateConfig,
@@ -41,7 +40,6 @@ export interface ShowTableOptions {
 
 export interface PerspectiveTableConfig {
   name: string;
-  ws_url?: string;
   architecture?: PerspectiveArchitecture;
   index?: string | string[];
   limit?: number;
@@ -88,8 +86,6 @@ type Mirror = { view: PspView; table: PspTable };
 type Server = {
   name: string;
   client?: Promise<PspClient>;
-  reconnect?: () => Promise<PspClient>;
-  listeners: Set<(url: string, error: unknown) => void>;
   mirror?: Promise<PspClient>;
 };
 const DEFAULT_NAME = "server";
@@ -104,7 +100,7 @@ const sharedMirrors = new Map<
 
 /* A server's entry by resolved URL. The first caller names it; the names are claimed here, ahead of
  * any client, so a second server asking for a held name fails the same way whichever loads first. */
-function server(url: string, name?: string, automatic = false): Server {
+function server(url: string, name?: string): Server {
   const resolved = wsUrl(url);
   const existing = servers.get(resolved);
   if (existing) {
@@ -114,14 +110,7 @@ function server(url: string, name?: string, automatic = false): Server {
       );
     return existing;
   }
-  let wanted = name ?? DEFAULT_NAME;
-  if (automatic && !name) {
-    // Client names belong to the page. Do not expose a URL (possibly signed) in a saved layout.
-    let i = 2;
-    const used = new Set(Array.from(servers.values(), (entry) => entry.name));
-    do wanted = `server-${i++}`;
-    while (used.has(wanted) || used.has(wanted + MIRROR_SUFFIX));
-  }
+  const wanted = name ?? DEFAULT_NAME;
   if (wanted === LOCAL_NAME)
     throw new Error(`config.ws_name: "${LOCAL_NAME}" is the page's own worker`);
   const claims = [wanted, wanted + MIRROR_SUFFIX];
@@ -133,7 +122,7 @@ function server(url: string, name?: string, automatic = false): Server {
       throw new Error(
         `config.ws_name: "${wanted}" is already the client for ${held}`,
       );
-  const entry: Server = { name: wanted, listeners: new Set() };
+  const entry = { name: wanted };
   servers.set(resolved, entry);
   return entry;
 }
@@ -149,20 +138,9 @@ function sharedClient(url: string, name?: string): Promise<PspClient> {
   } catch (error) {
     return Promise.reject(error);
   }
-  const resolved = wsUrl(url);
-  entry.client ??= ready
-    .then(async () => {
-      if (entry.reconnect) return entry.reconnect();
-      return connect(resolved, entry.name, (error, reconnect) => {
-        entry.client = undefined;
-        entry.reconnect = reconnect;
-        for (const listener of entry.listeners) listener(resolved, error);
-      });
-    })
-    .catch((error) => {
-      entry.client = undefined;
-      throw error;
-    });
+  entry.client ??= ready.then(() =>
+    perspective.websocket(wsUrl(url), { name: entry.name }),
+  );
   return entry.client;
 }
 
@@ -205,8 +183,6 @@ function normalizeIndex(
 async function acquireMirror(
   url: string,
   config: PerspectiveTableConfig,
-  remote: PspClient,
-  local: PspClient,
 ): Promise<string> {
   const key = mirrorKey(url, config);
   const existing = sharedMirrors.get(key);
@@ -216,6 +192,10 @@ async function acquireMirror(
     return key;
   }
   const mirror = (async (): Promise<Mirror> => {
+    const [remote, local] = await Promise.all([
+      sharedClient(url),
+      mirrorWorker(url),
+    ]);
     const serverTable = await remote.open_table(config.name);
     const sourceIndex = normalizeIndex(await serverTable.get_index());
     const view = await serverTable.view();
@@ -255,16 +235,7 @@ async function releaseMirror(key: string): Promise<void> {
   sharedMirrors.delete(key);
   const mirror = await entry.mirror.catch(() => null);
   if (!mirror) return;
-  const worker = await mirror.table.get_client();
-  const name = await mirror.table.get_name();
-  try {
-    await mirror.table.delete({ lazy: true });
-  } catch {
-    // A disconnected source cannot unsubscribe its view. Delete through a
-    // worker-side handle without the source subscription before recreating it.
-    const replica = await worker.open_table(name);
-    await replica.delete({ lazy: true });
-  }
+  await mirror.table.delete({ lazy: true }).catch(() => {});
   await mirror.view.delete().catch(() => {});
 }
 
@@ -404,24 +375,18 @@ class PerspectivePanel extends HTMLElement {
   #viewer: Viewer | null = null;
   #config: PerspectiveConfig = {};
   #authoredConfig: PerspectiveConfig = {};
-  #connections = new Map<string, { mirrors: string[]; spec: string }>();
-  #observed = new Set<string>();
-  #failures = new Map<
-    string,
-    { timer?: number; delay: number; denied?: boolean }
-  >();
-  #interrupted?: Workspace;
-  #routes = new Map<string, string>();
+  #connection: string | null = null;
   #lastWorkspace: string | null = null;
   #workspace: Workspace | undefined;
   #configGeneration = 0;
   #lastSelectedTabsOnly = false;
+  #lastMirrored: string | null = null;
   #localLoaded = false;
   #loadedMirrorWorkers = new Set<PspClient>();
+  #mirrors: string[] = [];
   #loaded = false;
   #unchecked = false;
   #readyFired = false;
-  #partialReadyFired = false;
   #theme = "Pro Light";
   #explicitTheme = false;
   #modeObserver: MutationObserver | null = null;
@@ -517,16 +482,6 @@ class PerspectivePanel extends HTMLElement {
     this.#clipboard = null;
     this.#modeObserver?.disconnect();
     this.#modeObserver = null;
-    // A synchronous DOM move retains its clients and mirrors.
-    queueMicrotask(() => {
-      if (this.isConnected) return;
-      this.#configGeneration++;
-      for (const url of this.#observed) this.#forget(url);
-      void this.#enqueue(async () => {
-        if (this.isConnected) return;
-        for (const url of this.#connections.keys()) await this.#release(url);
-      });
-    });
   }
 
   /** Page-wide Perspective defaults; set before loading/restoring any workspace. */
@@ -830,43 +785,35 @@ class PerspectivePanel extends HTMLElement {
     );
   }
 
-  #url(table: string, config = this.#config): string | undefined {
-    return this.#routes.get(table) ?? (config.ws_url && wsUrl(config.ws_url));
-  }
-
-  #clientNames(table: string, config = this.#config) {
-    const url = this.#url(table, config);
-    const name = url && servers.get(url)?.name;
+  // This panel's client names, known once it has connected to its server.
+  #clientNames(
+    config = this.#config,
+  ): { server: string; mirror: string } | undefined {
+    const name = config.ws_url && servers.get(wsUrl(config.ws_url))?.name;
     return name ? { server: name, mirror: name + MIRROR_SUFFIX } : undefined;
   }
 
   #isMirrored(table: string, config = this.#config): boolean {
-    const spec = config.tables?.find(
-      (t) => (typeof t === "string" ? t : t.name) === table,
-    );
-    return (
-      spec !== undefined &&
-      ((typeof spec === "string" ? undefined : spec.architecture) ??
-        config.default_architecture) === "client-server"
-    );
+    return this.#mirroredTables(config).some((t) => t.name === table);
   }
 
-  // Client names are page-local. Resolve saved panels by table on every restore,
-  // including after a table moves back to the default server. A mirrored table
-  // may still explicitly select its server copy.
+  // A mirrored table is hosted twice under one name, and a config's `client` says which copy it
+  // means. The declared architecture is the default: a `client-server` table with no `client` is
+  // its mirror. The mirror's name on a table that is no longer mirrored becomes the server's, so a
+  // layout saved before the table moved back to `server` still restores. Naming the server, where
+  // dropping `client` would not, keeps the panel off a mirror that is still being released.
   #bind<T extends { table?: unknown; client?: unknown }>(
     panel: T,
     config = this.#config,
   ): T {
-    if (typeof panel.table !== "string" || panel.client === LOCAL_NAME)
-      return panel;
-    const names = this.#clientNames(panel.table, config);
-    if (!names || !this.#hasTable(panel.table, config)) return panel;
-    const client =
-      this.#isMirrored(panel.table, config) && panel.client !== names.server
-        ? names.mirror
-        : names.server;
-    return { ...panel, client };
+    const names = this.#clientNames(config);
+    if (!names || typeof panel.table !== "string") return panel;
+    const mirrored = this.#isMirrored(panel.table, config);
+    if (mirrored && panel.client === undefined)
+      return { ...panel, client: names.mirror };
+    if (!mirrored && panel.client === names.mirror)
+      return { ...panel, client: names.server };
+    return panel;
   }
 
   // Whether a panel shows the configured copy of a table. One opened on the other copy is the
@@ -877,7 +824,7 @@ class PerspectivePanel extends HTMLElement {
     config = this.#config,
   ): boolean {
     if (panel.table !== table) return false;
-    const names = this.#clientNames(table, config);
+    const names = this.#clientNames(config);
     if (!names || panel.client === undefined) return true;
     return (
       panel.client ===
@@ -906,9 +853,6 @@ class PerspectivePanel extends HTMLElement {
     config = this.#config,
   ): Promise<void> {
     if (!this.#viewer) return;
-    this.#interrupted = this.#failures.size
-      ? structuredClone(workspace)
-      : undefined;
     const prepared = this.#themedWorkspace(workspace);
     for (const [name, cached] of Object.entries(
       prepared.retained_panel_configs_by_table ??
@@ -926,25 +870,11 @@ class PerspectivePanel extends HTMLElement {
     for (const [name, derived] of Object.entries(prepared.derived_tables ?? {}))
       if (derived) prepared.derived_tables![name] = this.#bind(derived, config);
     this.#rememberPanelConfigs(prepared, config);
-    if (
-      prepared.panels &&
-      (config.restore_selected_tabs_only || this.#failures.size)
-    ) {
-      // An unloaded client name makes Perspective fall back to another server
-      // hosting the same table. Omit unavailable panels until their own URL recovers.
-      const keep = new Set(
-        Object.keys(prepared.panels).filter(
-          (id) => !this.#unavailable(prepared.panels![id].table),
-        ),
-      );
-      if (config.restore_selected_tabs_only) {
-        for (const stack of tabStacks(prepared.layout)) {
-          const selected = stack.tabs[stack.selected ?? 0];
-          const active = keep.has(selected)
-            ? selected
-            : stack.tabs.find((id) => keep.has(id));
-          for (const id of stack.tabs) if (id !== active) keep.delete(id);
-        }
+    if (config.restore_selected_tabs_only && prepared.panels) {
+      const keep = new Set<string>();
+      for (const stack of tabStacks(prepared.layout)) {
+        const selected = stack.tabs[stack.selected ?? 0] ?? stack.tabs[0];
+        if (selected) keep.add(selected);
       }
       prepared.layout = pruneLayout(prepared.layout, keep);
       prepared.panels = Object.fromEntries(
@@ -1011,24 +941,13 @@ class PerspectivePanel extends HTMLElement {
     }
   }
 
-  async #restoreTabs(layout: Workspace["layout"]): Promise<void> {
-    if (this.#interrupted) {
-      this.#interrupted.layout = layout;
-      const live = (await this.#viewer!.saveWorkspace()) as Workspace;
-      layout = pruneLayout(layout, new Set(Object.keys(live.panels ?? {})));
-    }
-    await this.#viewer!.restoreWorkspace({ layout });
-  }
-
   /** Open or select a table panel using its retained configuration or defaults. */
   openTablePanel(name: string): Promise<void> {
     return this.#enqueue(async () => {
       if (!this.#hasTable(name)) throw new Error(`Unknown table: ${name}`);
-      if (this.#unavailable(name))
-        throw new Error(`Table unavailable: ${name}`);
       if (!this.#loaded || !this.#viewer)
         throw new Error("Perspective panel is not ready");
-      const workspace = await this.#snapshot();
+      const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       this.#rememberPanelConfigs(workspace);
       const existing = Object.entries(workspace.panels ?? {}).find(
         ([, panel]) => this.#isConfigured(panel, name),
@@ -1038,7 +957,7 @@ class PerspectivePanel extends HTMLElement {
           if (stack.tabs.includes(existing))
             stack.selected = stack.tabs.indexOf(existing);
         }
-        await this.#restoreTabs(workspace.layout);
+        await this.#viewer.restoreWorkspace({ layout: workspace.layout });
         return;
       }
       const panels = (workspace.panels ??= {});
@@ -1080,8 +999,6 @@ class PerspectivePanel extends HTMLElement {
     const patch = structuredClone(options);
     return this.#enqueue(async () => {
       if (!this.#hasTable(name)) throw new Error(`Unknown table: ${name}`);
-      if (this.#unavailable(name))
-        throw new Error(`Table unavailable: ${name}`);
       if (!this.#loaded || !this.#viewer)
         throw new Error("Perspective panel is not ready");
       if (!patch || typeof patch !== "object" || Array.isArray(patch))
@@ -1098,7 +1015,7 @@ class PerspectivePanel extends HTMLElement {
           ))
       )
         throw new TypeError("options.filter: expected filter clauses");
-      const workspace = await this.#snapshot();
+      const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       const panels = workspace.panels ?? {};
       let id = Object.keys(panels).find(
         (id) =>
@@ -1163,7 +1080,9 @@ class PerspectivePanel extends HTMLElement {
         }
       }
       stack.selected = stack.tabs.indexOf(id);
-      await this.#restoreTabs(workspace.layout);
+      await this.#viewer.restoreWorkspace({
+        layout: workspace.layout,
+      });
       await this.#viewer.flush();
       this.#rememberPanelConfigs(
         (await this.#viewer.saveWorkspace()) as Workspace,
@@ -1176,11 +1095,9 @@ class PerspectivePanel extends HTMLElement {
   closeTablePanels(name: string): Promise<void> {
     return this.#enqueue(async () => {
       if (!this.#hasTable(name)) throw new Error(`Unknown table: ${name}`);
-      if (this.#unavailable(name))
-        throw new Error(`Table unavailable: ${name}`);
       if (!this.#loaded || !this.#viewer)
         throw new Error("Perspective panel is not ready");
-      const workspace = await this.#snapshot();
+      const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       this.#rememberPanelConfigs(workspace);
       const panels = Object.fromEntries(
         Object.entries(workspace.panels ?? {}).filter(
@@ -1222,8 +1139,6 @@ class PerspectivePanel extends HTMLElement {
       const workspace = (await this.#viewer.saveWorkspace()) as Workspace;
       if (!hasOwn(workspace.panels ?? {}, id))
         throw new Error(`Unknown panel: ${id}`);
-      if (typeof patch.table === "string" && this.#unavailable(patch.table))
-        throw new Error(`Table unavailable: ${patch.table}`);
       await this.#viewer.restore(this.#bind(patch), { panel: id });
       await this.#viewer.flush();
       this.#rememberPanelConfigs(
@@ -1232,157 +1147,23 @@ class PerspectivePanel extends HTMLElement {
     });
   }
 
-  #unavailable(name: string): boolean {
-    const url = this.#url(name);
-    return !!url && this.#failures.has(url);
+  // `client-server` tables mirror into their server's worker: open the server table, take a view,
+  // and replicate it. The mirror keeps the table's name, so both clients host it and a config's
+  // `client` picks one (`#bind`). `server` tables (the default) are hosted by the websocket client
+  // alone.
+  #mirroredTables(config: PerspectiveConfig): PerspectiveTableConfig[] {
+    if (!config.ws_url) return [];
+    return (config.tables ?? [])
+      .map((t) => (typeof t === "string" ? { name: t } : t))
+      .filter(
+        (t) =>
+          (t.architecture ?? config.default_architecture ?? "server") ===
+          "client-server",
+      );
   }
 
-  #forget(url: string): void {
-    servers.get(url)?.listeners.delete(this.#lost);
-    this.#observed.delete(url);
-    clearTimeout(this.#failures.get(url)?.timer);
-    this.#failures.delete(url);
-  }
-
-  async #release(url: string): Promise<void> {
-    const connection = this.#connections.get(url);
-    this.#connections.delete(url);
-    for (const key of connection?.mirrors ?? []) await releaseMirror(key);
-  }
-
-  #lost = (url: string, error: unknown) => {
-    this.#failed(url, error);
-    this.#apply();
-  };
-
-  #failed(url: string, error: unknown): void {
-    if (!this.isConnected || !this.#observed.has(url)) return;
-    const previous = this.#failures.get(url);
-    const code = error instanceof SocketClosed ? error.code : undefined;
-    if (previous?.denied) return;
-    if (code === 1008) {
-      clearTimeout(previous?.timer);
-      this.#failures.set(url, { delay: 0, denied: true });
-    } else {
-      if (previous?.timer !== undefined) return;
-      const delay = Math.min((previous?.delay ?? 250) * 2, 30000);
-      const timer = window.setTimeout(() => {
-        // Reconnect outside the viewer queue. Other servers can keep rendering
-        // and accepting commands while the handshake is pending.
-        const attempt = { delay };
-        this.#failures.set(url, attempt);
-        sharedClient(url).then(
-          () => {
-            if (this.#failures.get(url) === attempt) this.#apply();
-          },
-          (failure) => {
-            if (this.#failures.get(url) === attempt) this.#failed(url, failure);
-          },
-        );
-      }, delay);
-      this.#failures.set(url, { timer, delay });
-    }
-    this.dispatchEvent(
-      new CustomEvent("perspective-error", {
-        detail: Object.assign(new Error(`${url}: ${errorMessage(error)}`), {
-          ws_url: url,
-          code,
-        }),
-        bubbles: true,
-        composed: true,
-      }),
-    );
-  }
-
-  async #connect(
-    config: PerspectiveConfig,
-    generation: number,
-  ): Promise<boolean> {
-    const groups = new Map<string, PerspectiveTableConfig[]>();
-    const routes = new Map<string, string>();
-    const primary = config.ws_url && wsUrl(config.ws_url);
-    if (primary) groups.set(primary, []);
-    for (const item of config.tables ?? []) {
-      const table = typeof item === "string" ? { name: item } : item;
-      const url = table.ws_url ? wsUrl(table.ws_url) : primary;
-      if (!url) continue;
-      if (table.ws_url) routes.set(table.name, url);
-      if (!groups.has(url)) groups.set(url, []);
-      if (
-        (table.architecture ?? config.default_architecture) === "client-server"
-      )
-        groups.get(url)!.push(table);
-    }
-    let changed = !sameConfig(
-      Object.fromEntries(routes),
-      Object.fromEntries(this.#routes),
-    );
-    this.#routes = routes;
-    for (const url of this.#observed) {
-      if (!groups.has(url)) this.#forget(url);
-    }
-    for (const [url, connection] of this.#connections) {
-      if (
-        connection.spec === JSON.stringify(groups.get(url)) &&
-        !this.#failures.has(url)
-      )
-        continue;
-      await this.#release(url);
-      changed = true;
-    }
-    const clients = await Promise.all(
-      Array.from(groups, async ([url, mirrors]) => {
-        if (!this.isConnected || generation !== this.#configGeneration) return;
-        const entry = server(
-          url,
-          url === primary ? config.ws_name : undefined,
-          url !== primary,
-        );
-        entry.listeners.add(this.#lost);
-        this.#observed.add(url);
-        const failure = this.#failures.get(url);
-        if (
-          this.#connections.has(url) ||
-          failure?.denied ||
-          failure?.timer !== undefined
-        )
-          return;
-        try {
-          return { url, mirrors, client: await sharedClient(url) };
-        } catch (error) {
-          this.#failed(url, error);
-        }
-      }),
-    );
-    for (const result of clients) {
-      if (!result || !this.isConnected || generation !== this.#configGeneration)
-        continue;
-      const { url, mirrors, client } = result;
-      const keys: string[] = [];
-      try {
-        if (mirrors.length) {
-          const worker = await mirrorWorker(url);
-          if (generation !== this.#configGeneration) return changed;
-          for (const table of mirrors)
-            keys.push(await acquireMirror(url, table, client, worker));
-          if (!this.#loadedMirrorWorkers.has(worker)) {
-            await this.#viewer!.load(worker);
-            this.#loadedMirrorWorkers.add(worker);
-          }
-        }
-        await this.#viewer!.load(client);
-        this.#connections.set(url, {
-          mirrors: keys,
-          spec: JSON.stringify(mirrors),
-        });
-        if (generation === this.#configGeneration) this.#failures.delete(url);
-        changed = true;
-      } catch (error) {
-        for (const key of keys) await releaseMirror(key);
-        this.#failed(url, error);
-      }
-    }
-    return changed;
+  async #teardownMirrors(): Promise<void> {
+    for (const key of this.#mirrors.splice(0)) await releaseMirror(key);
   }
 
   #apply(): void {
@@ -1392,12 +1173,7 @@ class PerspectivePanel extends HTMLElement {
       .catch(() => {})
       .then(async () => {
         await ready;
-        if (
-          !this.isConnected ||
-          !this.#viewer ||
-          generation !== this.#configGeneration
-        )
-          return;
+        if (!this.#viewer || generation !== this.#configGeneration) return;
         try {
           const commands = this.#pendingCommandSchema;
           this.#pendingCommandSchema = null;
@@ -1407,39 +1183,56 @@ class PerspectivePanel extends HTMLElement {
             this.#workspace = migrateConfigured(this.#authoredConfig);
             this.#unchecked = false;
           }
-          const changed = await this.#connect(config, generation);
-          this.#loaded = this.#connections.size > 0 || this.#localLoaded;
+          const mirrored = this.#mirroredTables(config);
+          const mirroredKey = JSON.stringify(mirrored);
+          const connection = JSON.stringify([
+            config.ws_url,
+            config.ws_name ?? null,
+          ]);
+          if (
+            config.ws_url &&
+            (connection !== this.#connection ||
+              mirroredKey !== this.#lastMirrored)
+          ) {
+            this.#connection = connection;
+            this.#lastMirrored = mirroredKey;
+            await this.#teardownMirrors();
+            const remote = await sharedClient(config.ws_url, config.ws_name);
+            if (mirrored.length) {
+              const worker = await mirrorWorker(config.ws_url);
+              for (const t of mirrored) {
+                this.#mirrors.push(await acquireMirror(config.ws_url, t));
+              }
+              if (!this.#loadedMirrorWorkers.has(worker)) {
+                this.#loadedMirrorWorkers.add(worker);
+                await this.#viewer.load(worker);
+              }
+            }
+            await this.#viewer.load(remote);
+            this.#loaded = true;
+          }
           if (config.local && !this.#localLoaded) {
             this.#localLoaded = true;
             await this.#viewer.load(await sharedWorker());
             this.#loaded = true;
           }
           if (generation !== this.#configGeneration) return;
-          if (changed && !this.#workspace && this.#readyFired) {
-            // Applications can also build a workspace entirely with showTable().
-            const next = await this.#snapshot();
-            if (next.panels) await this.#restoreWorkspace(next, config);
-          } else if (
-            (this.#loaded || this.#lastWorkspace !== null) &&
-            this.#workspace
-          ) {
+          if (this.#loaded && this.#workspace) {
             const workspace = JSON.stringify(config.workspace);
-            if (workspace !== this.#lastWorkspace || changed) {
+            if (workspace !== this.#lastWorkspace) {
               // Perspective 5.5 errors on a `table` no loaded client hosts; `wait_for_table`
               // restores the earlier behavior, a pending panel that fills once it is created
-              let next = this.#workspace;
-              if (workspace !== this.#lastWorkspace) {
-                this.#retainedPanelConfigsByTable.clear();
-              } else if (this.#failures.size || this.#interrupted) {
-                next = await this.#snapshot();
-              }
+              this.#retainedPanelConfigsByTable.clear();
               this.#lastWorkspace = null;
-              await this.#restoreWorkspace(next, config);
+              await this.#restoreWorkspace(this.#workspace, config);
               this.#lastWorkspace = workspace;
             } else if (
               !!config.restore_selected_tabs_only !== this.#lastSelectedTabsOnly
             ) {
-              await this.#restoreWorkspace(await this.#snapshot(), config);
+              await this.#restoreWorkspace(
+                (await this.#viewer.saveWorkspace()) as Workspace,
+                config,
+              );
             }
           } else if (this.#loaded && !this.#readyFired) {
             // A client can load before the application opens its first table.
@@ -1447,7 +1240,12 @@ class PerspectivePanel extends HTMLElement {
           }
           if (generation !== this.#configGeneration) return;
           this.#lastSelectedTabsOnly = !!config.restore_selected_tabs_only;
-          await this.#notifyReady(generation);
+          // one-shot readiness: connected, tables loaded, and the initial workspace
+          // config (when the config carries one) applied and rendered — the stable
+          // signal a branded startup overlay can key off, unlike
+          // perspective-config-update, which describes config changes and never
+          // fires when initialization fails
+          await this.#notifyReady();
         } catch (error) {
           // surface (don't swallow) apply failures; the queue itself stays alive,
           // and hosts can swap a loader for an error state
@@ -1464,42 +1262,21 @@ class PerspectivePanel extends HTMLElement {
       });
   }
 
-  async #notifyReady(generation: number): Promise<void> {
+  async #notifyReady(): Promise<void> {
     if (
       this.#readyFired ||
       !this.isConnected ||
       !this.#loaded ||
-      (this.#failures.size > 0 && this.#partialReadyFired) ||
       !this.#viewer ||
       (this.#config.workspace && this.#lastWorkspace === null)
     )
       return;
     await this.#viewer.flush();
-    if (generation !== this.#configGeneration || !this.isConnected) return;
-    if (this.#failures.size) {
-      this.#partialReadyFired = true;
-      this.dispatchEvent(
-        new CustomEvent("perspective-partial-ready", {
-          detail: { failed_urls: [...this.#failures.keys()] },
-          bubbles: true,
-          composed: true,
-        }),
-      );
-      return;
-    }
+    if (this.#readyFired || !this.isConnected) return;
     this.#readyFired = true;
     this.dispatchEvent(
       new CustomEvent("perspective-ready", { bubbles: true, composed: true }),
     );
-  }
-
-  // Keep unavailable tabs in saved layouts and overlay edits made on healthy servers.
-  async #snapshot(): Promise<Workspace> {
-    const live = (await this.#viewer!.saveWorkspace()) as Workspace;
-    if (!this.#interrupted) return live;
-    const complete = structuredClone(this.#interrupted);
-    complete.panels = { ...complete.panels, ...live.panels };
-    return complete;
   }
 
   /** The whole-element workspace config (layout tree + per-panel viewer configs). */
@@ -1507,16 +1284,12 @@ class PerspectivePanel extends HTMLElement {
     await this.#queue.catch(() => {});
     const viewer = this.#viewer;
     if (!viewer) return undefined;
-    const workspace = await this.#snapshot();
+    const workspace = (await viewer.saveWorkspace()) as Workspace;
     // Perspective can omit the client before it sees both hosts for a mirrored table.
     // Read the actual binding because a panel can explicitly select the server copy.
-    if (this.#loadedMirrorWorkers.size) {
+    if (this.#mirrors.length) {
       for (const [id, panel] of Object.entries(workspace.panels ?? {})) {
-        if (
-          panel.client === undefined &&
-          this.#isMirrored(panel.table) &&
-          !this.#unavailable(panel.table)
-        ) {
+        if (panel.client === undefined && this.#isMirrored(panel.table)) {
           const client = await viewer.getClient({ panel: id, wait: false });
           panel.client = client.get_name();
         }

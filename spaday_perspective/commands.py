@@ -1,19 +1,23 @@
 """Row commands. Run with python -m spaday_perspective.commands."""
 
+import perspective
+from perspective.handlers.starlette import PerspectiveStarletteHandler
 from spaday import CallEndpoint, Sequence, SetField, element, event_prop, field, obj
 from spaday.backends.starlette import serve
 from starlette.responses import JSONResponse
-from starlette.routing import Route
+from starlette.routing import Route, WebSocketRoute
+from starlette.websockets import WebSocketDisconnect
 
-from spaday_perspective import PerspectiveServer, PerspectiveViewer, package
+from spaday_perspective import PerspectiveViewer, package
 
-server = PerspectiveServer()
+server = perspective.Server()
+client = server.new_local_client()
 records = {
     1: {"id": 1, "order": "First order", "locked": False},
     2: {"id": 2, "order": "Second order", "locked": False},
     3: {"id": 3, "order": "Locked order", "locked": True},
 }
-table = server.table(list(records.values()), name="orders", index="id")
+table = client.table(list(records.values()), name="orders", index="id")
 
 
 async def delete_order(request):
@@ -32,6 +36,13 @@ async def delete_order(request):
     del records[key]
     table.remove([key])
     return JSONResponse({"message": f"Deleted order {key}"})
+
+
+async def socket(websocket):
+    try:
+        await PerspectiveStarletteHandler(perspective_server=server, websocket=websocket).run()
+    except WebSocketDisconnect:
+        pass
 
 
 # The viewer's command schema is a function, so the page sets it rather than Python. Grouped rows
@@ -57,10 +68,13 @@ def page():
         element("p", "Click × to request deletion. The server rejects locked orders. Open a second window to see shared updates."),
         PerspectiveViewer(
             id="orders",
-            tables=[server["orders"]],
-            workspace={
-                "layout": {"type": "tab-layout", "tabs": ["orders"]},
-                "panels": {"orders": {"table": "orders", "plugin": "Datagrid", "columns": ["id", "order", "locked"]}},
+            config={
+                "ws_url": "/perspective",
+                "tables": ["orders"],
+                "workspace": {
+                    "layout": {"type": "tab-layout", "tabs": ["orders"]},
+                    "panels": {"orders": {"table": "orders", "plugin": "Datagrid", "columns": ["id", "order", "locked"]}},
+                },
             },
         )
         .style(height="320px", width="100%")
@@ -80,7 +94,7 @@ app = serve(
     packages=[package],
     store={"message": "Ready"},
     head=commands_script,
-    routes=[server.route(), Route("/orders/delete", delete_order, methods=["POST"])],
+    routes=[WebSocketRoute("/perspective", socket), Route("/orders/delete", delete_order, methods=["POST"])],
     title="Perspective row commands",
 )
 

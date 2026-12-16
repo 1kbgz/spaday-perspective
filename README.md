@@ -34,15 +34,19 @@ This complete app serves a live Perspective table. **Add trade** streams a new r
 the select switches between flat and grouped layouts, and the checkbox changes the viewer theme.
 
 ```python
+import perspective
+from perspective.handlers.starlette import PerspectiveStarletteHandler
 from starlette.responses import JSONResponse
-from starlette.routing import Route
+from starlette.routing import Route, WebSocketRoute
+from starlette.websockets import WebSocket
 
 from spaday import CallEndpoint, cond, element, eq, field, obj
 from spaday.backends.starlette import serve
-from spaday_perspective import PerspectiveServer, PerspectiveViewer
+from spaday_perspective import PerspectiveViewer
 
-server = PerspectiveServer()
-trades = server.table(
+server = perspective.Server()
+client = server.new_local_client()
+trades = client.table(
     [
         {"id": 1, "symbol": "AAPL", "side": "buy", "price": 211.10},
         {"id": 2, "symbol": "MSFT", "side": "sell", "price": 503.02},
@@ -68,6 +72,10 @@ async def add_trade(_request):
     return JSONResponse({"id": next_id})
 
 
+async def perspective_socket(websocket: WebSocket):
+    await PerspectiveStarletteHandler(perspective_server=server, websocket=websocket).run()
+
+
 def layout(*, grouped=False):
     viewer = {"table": "trades", "plugin": "Datagrid", "columns": ["symbol", "side", "price"]}
     if grouped:
@@ -85,7 +93,8 @@ panel = (
         "config",
         obj(
             {
-                "tables": [server["trades"]],
+                "ws_url": "/perspective",
+                "tables": ["trades"],
                 "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
             }
         ),
@@ -113,17 +122,14 @@ app = serve(
     store={"view": "blotter", "dark": False},
     routes=[
         Route("/api/trades", add_trade, methods=["POST"]),
-        server.route(),
+        WebSocketRoute("/perspective", perspective_socket),
     ],
 )
 ```
 
 Save this as `app.py`, then run
-`pip install "spaday-perspective[examples]"` and `uvicorn app:app`.
+`pip install spaday-perspective perspective-python starlette uvicorn` and `uvicorn app:app`.
 Open <http://127.0.0.1:8000>.
-
-`server.table()` returns a native Perspective table. `server["trades"]` supplies its name and websocket path to
-the viewer. A workspace can also [show tables from multiple servers](docs/src/how-to.md#show-tables-from-multiple-servers).
 
 This keeps Perspective's bulk data on its native websocket. A spaday/transports model only needs to
 carry the small serializable connection/layout config. Replacing `config` reconnects when `ws_url`
