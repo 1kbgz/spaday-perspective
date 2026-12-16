@@ -32,7 +32,7 @@ registry so they cannot collide with another copy on the page.
 ## Quick example
 
 This complete app serves a live Perspective table. **Add trade** streams a new row into the grid,
-the select switches between flat and grouped layouts, and the checkbox switches the page to dark.
+the select switches between flat and grouped layouts, and the checkbox changes the viewer theme.
 
 ```python
 import perspective
@@ -77,14 +77,11 @@ async def perspective_socket(websocket: WebSocket):
     await PerspectiveStarletteHandler(perspective_server=server, websocket=websocket).run()
 
 
-def layout(*, grouped=False):
+def panels(*, grouped=False):
     viewer = {"table": "trades", "plugin": "Datagrid", "columns": ["symbol", "side", "price"]}
     if grouped:
         viewer.update({"group_by": ["symbol"], "columns": ["price"], "aggregates": {"price": "avg"}})
-    return {
-        "layout": {"type": "tab-layout", "tabs": ["trades"]},
-        "panels": {"trades": viewer},
-    }
+    return {"trades": viewer}
 
 
 panel = (
@@ -93,8 +90,14 @@ panel = (
         "config",
         obj(
             {
-                "ws_url": "/perspective",
-                "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
+                "clients": {"server": "/perspective"},
+                "workspace": obj(
+                    {
+                        "theme": cond(field("dark"), "Pro Dark", "Pro Light"),
+                        "layout": {"type": "tab-layout", "tabs": ["trades"]},
+                        "panels": cond(eq(field("view"), "grouped"), panels(grouped=True), panels()),
+                    }
+                ),
             }
         ),
     )
@@ -113,7 +116,6 @@ page = (
     .child(view)
     .child(element("label").child(dark, " Dark theme"))
     .child(panel)
-    .compute("class", cond(field("dark"), "wa-dark", "wa-light"))
 )
 
 app = serve(
@@ -132,9 +134,9 @@ Save this as `app.py`, then run
 Open <http://127.0.0.1:8000>.
 
 This keeps Perspective's bulk data on its native websocket. A spaday/transports model only needs to
-carry the small serializable connection/layout config. Replacing `config` reconnects when `ws_url`
-changes and restores changed layouts. Light and dark follow the page's CSS `color-scheme`, which the
-`wa-dark` and `wa-light` classes set.
+carry the small serializable connection/layout config. Replacing `config` connects clients
+it adds and restores changed layouts. `config.workspace.theme` takes any
+Perspective theme name.
 
 Installing this project registers the `perspective` entry point with spaday. The equivalent explicit
 forms are `packages=[spaday_perspective.package]` and `packages=["spaday_perspective:package"]`.

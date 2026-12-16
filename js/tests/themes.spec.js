@@ -11,17 +11,12 @@ const WORKSPACE = {
   },
 };
 
-async function mount(page, { workspace = WORKSPACE, css = "" } = {}) {
+async function mount(page, { workspace = WORKSPACE } = {}) {
   await page.goto("/dist/index.html");
   await page.evaluate(
-    async ({ workspace, css }) => {
+    async ({ workspace }) => {
       const worker = await window.psp.worker();
       await worker.table([{ change: -1 }, { change: -2 }], { name: "quotes" });
-      const style = document.createElement("style");
-      style.textContent = css;
-      document.head.append(style);
-      const shell = document.createElement("div");
-      shell.id = "shell";
       const panel = document.createElement("perspective-panel");
       panel.id = "workspace";
       panel.style.cssText = "display:block;width:800px;height:400px";
@@ -30,8 +25,7 @@ async function mount(page, { workspace = WORKSPACE, css = "" } = {}) {
         panel.addEventListener("perspective-ready", resolve, { once: true });
         panel.addEventListener("perspective-error", reject, { once: true });
       });
-      shell.append(panel);
-      document.body.append(shell);
+      document.body.append(panel);
       await panel.load(worker);
       await ready;
       const rgb = (color) => {
@@ -69,7 +63,7 @@ async function mount(page, { workspace = WORKSPACE, css = "" } = {}) {
         ];
       };
     },
-    { workspace, css },
+    { workspace },
   );
 }
 
@@ -124,8 +118,6 @@ test("the wrapper never sends the viewer a theme the configuration does not name
     }
     panel.config = { workspace };
     await panel.saveWorkspace();
-    document.documentElement.classList.add("wa-dark");
-    await new Promise((resolve) => setTimeout(resolve, 100));
     const { columns } = workspace.panels.a;
     panel.config = {
       workspace: {
@@ -143,104 +135,31 @@ test("the wrapper never sends the viewer a theme the configuration does not name
   ]);
 });
 
-test("a page that declares no color-scheme stays light whatever the system prefers", async ({
+test("config.workspace.theme is the theme drawn, and restoreWorkspace changes it alone", async ({
   page,
 }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await mount(page);
+  await mount(page, { workspace: { ...WORKSPACE, theme: "Pro Light" } });
   await expectDrawn(page, LIGHT);
-});
-
-test("panels are drawn in the color-scheme of an ancestor", async ({
-  page,
-}) => {
-  await mount(page, { css: "#shell { color-scheme: dark; }" });
+  await page.evaluate((workspace) => {
+    document.querySelector("#workspace").config = {
+      workspace: { ...workspace, theme: "Pro Dark" },
+    };
+  }, WORKSPACE);
   await expectDrawn(page, DARK);
-});
-
-test("page modes repaint drawn panels, through a class of the page's own too", async ({
-  page,
-}) => {
-  await mount(page, { css: ".night { color-scheme: dark; }" });
-  await expectDrawn(page, LIGHT);
-  for (const [target, name] of [
-    ["html", "wa-dark"],
-    ["#shell", "night"],
-  ]) {
-    const toggle = () =>
-      page.evaluate(
-        ([target, name]) =>
-          document.querySelector(target).classList.toggle(name),
-        [target, name],
-      );
-    await toggle();
-    await expectDrawn(page, DARK);
-    await toggle();
-    await expectDrawn(page, LIGHT);
-  }
-  // the nearest declaration wins, as for any CSS
-  await page.evaluate(() => {
-    document.documentElement.classList.add("wa-dark");
-    document.querySelector("#shell").classList.add("wa-light");
-  });
-  await expectDrawn(page, LIGHT);
-});
-
-test("a page that follows the system repaints when the system changes", async ({
-  page,
-}) => {
-  await mount(page, { css: ":root { color-scheme: light dark; }" });
-  await expectDrawn(page, LIGHT);
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expectDrawn(page, DARK);
-});
-
-test("a color-scheme set by any other means is drawn after restyleElement", async ({
-  page,
-}) => {
-  await mount(page);
-  await expectDrawn(page, LIGHT);
-  await page.evaluate(() => {
-    document.querySelector("#shell").style.colorScheme = "dark";
-  });
-  // the stylesheet follows at once; what the plugin drew does not
-  const stale = await shown(page);
-  expect(stale.background).toBe(DARK);
-  expect(stale.cell).not.toBe(stale.expected);
-  await page.evaluate(() =>
-    document.querySelector("#workspace").restyleElement(),
-  );
-  await expectDrawn(page, DARK);
-});
-
-test("a removed panel stops following the page and catches up when reconnected", async ({
-  page,
-}) => {
-  await mount(page);
-  const restyles = await page.evaluate(async () => {
+  const result = await page.evaluate(async () => {
     const panel = document.querySelector("#workspace");
-    let restyles = 0;
-    const original = panel.viewer.restyleElement.bind(panel.viewer);
-    Object.defineProperty(panel.viewer, "restyleElement", {
-      value: () => {
-        restyles++;
-        return original();
-      },
-    });
-    panel.remove();
-    document.documentElement.classList.add("wa-dark");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const detached = restyles;
-    document.querySelector("#shell").append(panel);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    document.documentElement.classList.remove("wa-dark");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    document.documentElement.classList.add("wa-dark");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    return [detached, restyles];
+    const plugins = [...panel.querySelectorAll("perspective-viewer-datagrid")];
+    await panel.restore({ title: "Edited" }, { panel: "a" });
+    await panel.restoreWorkspace({ theme: "Pro Light" });
+    const saved = await panel.saveWorkspace();
+    return {
+      theme: saved.theme,
+      title: saved.panels.a.title,
+      kept: plugins.every((plugin) => plugin.isConnected),
+    };
   });
-  expect(restyles).toEqual([0, 2]);
-  await expectDrawn(page, DARK);
+  expect(result).toEqual({ theme: "Pro Light", title: "Edited", kept: true });
+  await expectDrawn(page, LIGHT);
 });
 
 test("a workspace theme and one panel's own theme survive a restore and a save", async ({
@@ -258,15 +177,7 @@ test("a workspace theme and one panel's own theme survive a restore and a save",
   });
   const themes = ["Pro Light", "Pro Dark", undefined];
   expect(await page.evaluate(() => window.themes())).toEqual(themes);
-  // neither follows the page
-  await page.evaluate(() => document.documentElement.classList.add("wa-dark"));
   await expectDrawn(page, DARK);
-  await page.evaluate(() =>
-    document.querySelector("#workspace").setActivePanel("b"),
-  );
-  await page.evaluate(() =>
-    document.documentElement.classList.replace("wa-dark", "wa-light"),
-  );
   const again = await page.evaluate(async () => {
     const panel = document.querySelector("#workspace");
     const saved = await panel.saveWorkspace();
@@ -326,34 +237,6 @@ for (const [name, workspace, themes] of [
     expect(await page.evaluate(() => window.themes())).toEqual(themes);
   });
 
-test("hidden workspaces accept repeated color-scheme changes with auto-pause enabled", async ({
-  page,
-}) => {
-  await mount(page);
-  await page.evaluate(async () => {
-    const panel = document.querySelector("#workspace");
-    panel.autopause = true;
-    await panel.saveWorkspace();
-    panel.style.display = "none";
-  });
-  await page.waitForTimeout(200);
-  for (const dark of [true, false, true])
-    await page.evaluate(
-      (dark) => document.documentElement.classList.toggle("wa-dark", dark),
-      dark,
-    );
-  // the panel's queue is not held up by a repaint nobody can see
-  expect(await page.evaluate(() => window.themes())).toEqual([
-    undefined,
-    undefined,
-    undefined,
-  ]);
-  await page.evaluate(() => {
-    document.querySelector("#workspace").style.display = "block";
-  });
-  await expectDrawn(page, DARK);
-});
-
 test("the removed theme property names its replacement", async ({ page }) => {
   await page.goto("/dist/index.html");
   const errors = await page.evaluate(async () => {
@@ -376,6 +259,6 @@ test("the removed theme property names its replacement", async ({ page }) => {
   });
   for (const error of errors)
     expect(error).toContain(
-      "theme was removed; light and dark follow the page's CSS `color-scheme`",
+      "theme was removed; name a Perspective theme in config.workspace.theme",
     );
 });

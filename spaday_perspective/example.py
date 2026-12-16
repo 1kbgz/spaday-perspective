@@ -36,7 +36,7 @@ if not IS_PYODIDE:
     from starlette.routing import WebSocketRoute
     from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from spaday_perspective import EditMode, PerspectiveViewer, package
+from spaday_perspective import EditMode, PerspectiveViewer, Theme, package
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -205,7 +205,7 @@ if not IS_PYODIDE:
             pass
 
 
-def layout(*, grouped: bool = False) -> dict:
+def panels(*, grouped: bool = False) -> dict:
     viewer = {
         "table": "trades",
         "plugin": "Datagrid",
@@ -224,11 +224,7 @@ def layout(*, grouped: bool = False) -> dict:
                 "sort": [["quantity", "desc"]],
             }
         )
-    # Perspective 5's whole-element config: a regular-layout tree plus per-panel viewer configs
-    return {
-        "layout": {"type": "tab-layout", "tabs": ["market"]},
-        "panels": {"market": viewer},
-    }
+    return {"market": viewer}
 
 
 panel = (
@@ -262,7 +258,13 @@ panel = (
             {
                 **({} if IS_PYODIDE else {"clients": {"server": "/perspective"}}),  # in Pyodide the page loads its own worker
                 "tables": ["trades"],
-                "workspace": cond(eq(field("view"), "grouped"), layout(grouped=True), layout()),
+                "workspace": obj(
+                    {
+                        "theme": cond(field("dark"), Theme.PRO_DARK, Theme.PRO_LIGHT),
+                        "layout": {"type": "tab-layout", "tabs": ["market"]},
+                        "panels": cond(eq(field("view"), "grouped"), panels(grouped=True), panels()),
+                    }
+                ),
             }
         ),
     )
@@ -314,7 +316,7 @@ page = element(
             "div",
             element("button").text("Live blotter").on("click", SetField("view", "blotter")),
             element("button").text("Group by symbol").on("click", SetField("view", "grouped")),
-            element("button").text("Open trades").on("click", Invoke(by_id("market-grid"), "addPanel", layout()["panels"]["market"])),
+            element("button").text("Open trades").on("click", Invoke(by_id("market-grid"), "addPanel", panels()["market"])),
             *(
                 element("button")
                 .text(label)
@@ -494,10 +496,10 @@ styles = """
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; background: #eef2f7; }
-  .dashboard { color-scheme: light; min-height: 100vh; box-sizing: border-box; padding: 2.5rem; color: #172033;
+  .dashboard { min-height: 100vh; box-sizing: border-box; padding: 2.5rem; color: #172033;
     background: radial-gradient(circle at top right, #cffafe, transparent 32%), #f8fafc;
     font-family: Inter, ui-sans-serif, system-ui, sans-serif; transition: .2s ease; }
-  .dashboard.dark { color-scheme: dark; color: #e5eefb; background: radial-gradient(circle at top right, #164e63, transparent 32%), #0f172a; }
+  .dashboard.dark { color: #e5eefb; background: radial-gradient(circle at top right, #164e63, transparent 32%), #0f172a; }
   .page-header, .metrics, .workspace-heading, .workspace-shell, .order-card { max-width: 78rem; margin-inline: auto; }
   .page-header, .workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
   .eyebrow { margin: 0; color: #0891b2; font-size: .72rem; font-weight: 800; letter-spacing: .16em; }

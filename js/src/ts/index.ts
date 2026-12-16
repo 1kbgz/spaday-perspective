@@ -205,8 +205,7 @@ const PROPERTIES = [
 
 // Members of earlier releases. Using one fails with its replacement's name rather than doing nothing.
 const REMOVED: Record<string, string> = {
-  theme:
-    "light and dark follow the page's CSS `color-scheme`; name a theme in config.workspace.theme",
+  theme: "name a Perspective theme in config.workspace.theme",
   settings:
     "name the panel whose sidebar is open in config.workspace.active, or call toggleConfig()",
   openTablePanel: "call addPanel(config)",
@@ -219,21 +218,9 @@ const REMOVED: Record<string, string> = {
   saveClean: "call saveWorkspace()",
 };
 
-// Perspective's "Pro" theme is both light and dark, and takes the operating system's setting on a
-// page that declares no `color-scheme`. Here it takes the page's, which is light when undeclared,
-// and spaday's `wa-dark` / `wa-light` page modes declare one. A viewer showing another theme leaves
-// a "Pro" panel inside it to Perspective's own rule, since that theme sets the viewer's scheme.
-const COLOR_SCHEME_STYLES = `
-perspective-panel > perspective-viewer[theme="Pro"],
-perspective-panel > perspective-viewer[theme="Pro"] [theme="Pro"] { color-scheme: inherit; }
-:where(.wa-dark) { color-scheme: dark; }
-:where(.wa-light) { color-scheme: light; }
-`;
-
 function injectStyles(): void {
   const style = document.createElement("style");
-  style.textContent =
-    PERSPECTIVE_THEMES.toString() + COLOR_SCHEME_STYLES + ICON_STYLES;
+  style.textContent = PERSPECTIVE_THEMES.toString() + ICON_STYLES;
   document.head.appendChild(style);
 }
 
@@ -343,7 +330,6 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
   #throttle: number | null = null;
   #copyMethod: ExportMethod = DEFAULT_COPY_METHOD;
   #clipboard: ReturnType<typeof installClipboard> | null = null;
-  #unfollowColorScheme: (() => void) | null = null;
 
   constructor() {
     super();
@@ -378,15 +364,12 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
       this.#viewer,
       () => this.#copyMethod,
     );
-    this.#followColorScheme();
     this.#apply();
   }
 
   disconnectedCallback(): void {
     this.#clipboard?.dispose();
     this.#clipboard = null;
-    this.#unfollowColorScheme?.();
-    this.#unfollowColorScheme = null;
   }
 
   #dispatch(name: string, detail?: unknown): void {
@@ -494,31 +477,6 @@ class PerspectivePanel extends (HTMLElement as new () => HTMLElement &
     const queued = this.#queue.catch(() => {}).then(step);
     this.#queue = queued;
     return queued;
-  }
-
-  // A drawn panel keeps the colors it was drawn with until it is restyled. Page modes are classes,
-  // and a class can change any ancestor's `color-scheme`, so the one computed here is compared.
-  #followColorScheme(): void {
-    if (this.#unfollowColorScheme) return;
-    const restyle = () => void this.restyleElement();
-    let scheme = getComputedStyle(this).colorScheme;
-    const observer = new MutationObserver(() => {
-      const next = getComputedStyle(this).colorScheme;
-      if (next === scheme) return;
-      scheme = next;
-      restyle();
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"],
-      subtree: true,
-    });
-    const system = matchMedia("(prefers-color-scheme: dark)");
-    system.addEventListener("change", restyle);
-    this.#unfollowColorScheme = () => {
-      observer.disconnect();
-      system.removeEventListener("change", restyle);
-    };
   }
 
   // `client-server` tables mirror into their client's worker: open the server table, take a view,

@@ -13,7 +13,7 @@ authors = [
 description = "perspective for spaday"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-version = "0.13.0"
+version = "0.12.0"
 requires-python = ">=3.11"
 keywords = ["spaday", "Perspective", "data grid", "pivot tables", "streaming analytics"]
 
@@ -80,7 +80,7 @@ Repository = "https://github.com/1kbgz/spaday-perspective"
 Homepage = "https://github.com/1kbgz/spaday-perspective"
 
 [tool.bumpversion]
-current_version = "0.13.0"
+current_version = "0.12.0"
 commit = true
 tag = true
 commit_args = "-s"

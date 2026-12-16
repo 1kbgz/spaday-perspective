@@ -24,7 +24,7 @@ class PerspectivePanel(Component):
                 kind="json",
                 choices=(),
                 default=None,
-                description="Perspective theme names offered by the status-bar picker. Include Pro, the theme that follows the page's color-scheme; without it the viewer shows the first theme listed.",
+                description="Perspective theme names offered by the status-bar picker. With no theme in the workspace the viewer shows the first one listed.",
             ),
             PropertySchema(
                 name="autosize",

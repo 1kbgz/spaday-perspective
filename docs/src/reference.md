@@ -11,7 +11,6 @@ Perspective's own.
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | The workspace: layout, theme, open sidebar, global filters, masters, and every panel | `config.workspace`                                           | `restoreWorkspace(update)`                                                                    |
 | One panel                                                                            | `config.workspace.panels[id]`                                | `restore(update, {"panel": id})`, `addPanel(config)`, `removePanel(id)`, `setActivePanel(id)` |
-| Light or dark                                                                        | The page's CSS `color-scheme`                                | Change the CSS; see [Themes](#themes)                                                         |
 | Viewer options that a workspace does not save                                        | `themes`, `autosize`, `autopause`, `throttle`, `copy_method` | Set the property                                                                              |
 | Server connection and mirrored tables                                                | The other `config` keys                                      | Set `config`                                                                                  |
 | Tables held in the browser                                                           | A worker the page creates                                    | `load(client)`; see [Tables held in the browser](#tables-held-in-the-browser)                 |
@@ -64,21 +63,22 @@ with Python components and the viewer's `restore` method.
 property, config key or method fails with an error that names its replacement, in Python where Python
 can see it and in the browser otherwise.
 
-| Removed                                                                                   | Use instead                                                                                                          |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `theme` property, its `light` / `dark` shorthands, `THEMES`, `Theme.LIGHT` / `Theme.DARK` | The page's CSS `color-scheme`. A named theme goes in `config.workspace.theme` or `config.workspace.panels[id].theme` |
-| `settings` property                                                                       | `config.workspace.active` at load, `toggleConfig()` afterwards                                                       |
-| `config.layout`                                                                           | `config.workspace`                                                                                                   |
-| `config.panel_defaults`, `config.channels`                                                | `config.workspace.panels[id]`                                                                                        |
-| `config.restore_selected_tabs_only`, `config.single_tab`                                  | Nothing; `config.workspace` names the panels to open                                                                 |
-| `config.local`                                                                            | Leave `ws_url` out and call `load(client)`                                                                           |
-| `openTablePanel(name)`, `openChannel(name)`                                               | `addPanel(config)`                                                                                                   |
-| `closeTablePanels(name)`, `closeChannel(name)`                                            | `removePanel(id)`                                                                                                    |
-| `showTable(name, {filter})`                                                               | `restore({filter}, {panel: id})`, and `setActivePanel(id)` to point the sidebar at it                                |
-| `restorePanel(id, config)`                                                                | `restore(config, {panel: id})`                                                                                       |
-| `saveClean()`, `savePortableWorkspace()`                                                  | `saveWorkspace()`                                                                                                    |
-| `save()` returning the whole workspace                                                    | `saveWorkspace()`. `save()` is now Perspective's: one panel                                                          |
-| The page's import map for `@perspective-dev/*`, `globalThis.__spadayPerspective`          | A copy of Perspective of your own; see [`package`](#package)                                                         |
+| Removed                                                                                   | Use instead                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme` property, its `light` / `dark` shorthands, `THEMES`, `Theme.LIGHT` / `Theme.DARK` | `config.workspace.theme`, or `config.workspace.panels[id].theme` for one panel, with Perspective's own names: `Pro Light`, `Pro Dark` |
+| `settings` property                                                                       | `config.workspace.active` at load, `toggleConfig()` afterwards                                                                        |
+| `config.layout`                                                                           | `config.workspace`                                                                                                                    |
+| `config.panel_defaults`, `config.channels`                                                | `config.workspace.panels[id]`                                                                                                         |
+| `config.restore_selected_tabs_only`, `config.single_tab`                                  | Nothing; `config.workspace` names the panels to open                                                                                  |
+| `config.ws_url`, `config.ws_name`                                                         | `config.clients`, as `{ws_name: ws_url}`. The name was `server` when unset; keep it for workspaces already saved                      |
+| `config.local`                                                                            | Leave `clients` out and call `load(client)`                                                                                           |
+| `openTablePanel(name)`, `openChannel(name)`                                               | `addPanel(config)`                                                                                                                    |
+| `closeTablePanels(name)`, `closeChannel(name)`                                            | `removePanel(id)`                                                                                                                     |
+| `showTable(name, {filter})`                                                               | `restore({filter}, {panel: id})`, and `setActivePanel(id)` to point the sidebar at it                                                 |
+| `restorePanel(id, config)`                                                                | `restore(config, {panel: id})`                                                                                                        |
+| `saveClean()`, `savePortableWorkspace()`                                                  | `saveWorkspace()`                                                                                                                     |
+| `save()` returning the whole workspace                                                    | `saveWorkspace()`. `save()` is now Perspective's: one panel                                                                           |
+| The page's import map for `@perspective-dev/*`, `globalThis.__spadayPerspective`          | A copy of Perspective of your own; see [`package`](#package)                                                                          |
 
 Some behavior changes with them:
 
@@ -93,19 +93,18 @@ Some behavior changes with them:
 
 Workspaces saved by earlier releases still restore. Those releases wrote the application's theme onto
 every panel, so a saved workspace that is uniformly `Pro Light` or `Pro Dark` loses those themes and
-follows the page instead; one that mixes themes keeps them. `retained_panel_configs_by_table` and
+takes the one you configure; one that mixes themes keeps them. `retained_panel_configs_by_table` and
 `closed_channels`, the memory of closed panels, are dropped with a warning.
 
 ## Configuration
 
-| Key                    | Type             | Description                                                                                                                                 |
-| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ws_url`               | `str`            | Perspective websocket URL; relative URLs use the current host. Without it the panel waits for `load(client)`.                               |
-| `ws_name`              | `str`            | Name of the websocket client, `server` by default. A panel config's `client` refers to it, and a second `ws_url` on the page needs its own. |
-| `tables`               | `list`           | The tables to mirror, as `{name, architecture, index, limit}` mappings, or names (`str`) that take `default_architecture`.                  |
-| `default_architecture` | `str`            | `server` (default) or `client-server`, applied to `tables` entries without their own `architecture`.                                        |
-| `workspace`            | mapping or `str` | Perspective's workspace config, as `saveWorkspace()` returns it and `restoreWorkspace()` accepts it, or the same as a JSON string.          |
-| `wait_for_table`       | `bool`           | Leave a panel whose `table` no loaded client hosts yet empty and pending until it is created, instead of erroring (the default).            |
+| Key                    | Type             | Description                                                                                                                                                                                                           |
+| ---------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clients`              | mapping          | Perspective clients by name, as `{name: websocket URL}`. Each is loaded into the viewer, and a panel config's `client` names one. Relative URLs use the current host. Without any the panel waits for `load(client)`. |
+| `tables`               | `list`           | The tables to mirror, as `{name, client, architecture, index, limit}` mappings, or names (`str`) that take `default_architecture`. `client` is the one of `clients` that hosts the table, the first when omitted.     |
+| `default_architecture` | `str`            | `server` (default) or `client-server`, applied to `tables` entries without their own `architecture`.                                                                                                                  |
+| `workspace`            | mapping or `str` | Perspective's workspace config, as `saveWorkspace()` returns it and `restoreWorkspace()` accepts it, or the same as a JSON string.                                                                                    |
+| `wait_for_table`       | `bool`           | Leave a panel whose `table` no loaded client hosts yet empty and pending until it is created, instead of erroring (the default).                                                                                      |
 
 A **table** holds data. A **view** defines a query over a table. A **panel** displays a view in a
 workspace. A **workspace** contains the layout tree and the panels, keyed by id:
@@ -121,9 +120,14 @@ workspace = {
 }
 ```
 
-Changing `ws_url` opens a new client connection. Assigning a different `workspace` restores the whole
+Assigning a different `workspace` restores the whole
 of it with one `restoreWorkspace()` call, resetting what the user changed.
 The wrapper queues asynchronous changes in assignment order.
+
+Client names belong to the page, as in Perspective: panels that name the same client share its
+connection, and naming it with another URL is an error. The panel loads all of its clients or none. If
+one cannot connect, `perspective-error` reports it and nothing is drawn, because Perspective draws a
+panel whose `client` is missing from any other client hosting a table of that name.
 
 For a `client-server` mirror, omitted `index` and `limit` options are inherited from the source table.
 Explicit options apply to the local copy, except that `limit` is ignored with a warning when the
@@ -172,25 +176,15 @@ which returns a promise.
 
 ## Themes
 
-Perspective's default theme, `Pro`, is both light and dark. It follows the CSS `color-scheme` where the
-panel is on the page:
+`config.workspace.theme` names the theme of the viewer and of every panel without one of its own, and
+`config.workspace.panels[id].theme` that of one panel. `restoreWorkspace({"theme": ...})` and
+`restore({"theme": ...}, {"panel": id})` change them while running. The names are Perspective's, such as
+`Pro Light` and `Pro Dark`, or those of an application's own themes whose CSS is on the page. A saved
+workspace contains the themes that are set.
 
-```css
-:root { color-scheme: light dark; } /* follow the operating system */
-.dashboard.dark { color-scheme: dark; }
-```
-
-A page that declares none is light. spaday's page modes need no CSS of yours: `wa-dark` and `wa-light`
-classes set it, on the root or any ancestor.
-
-A chart or grid keeps the colors it was drawn with until it is restyled. The panel does that when a
-class on the page changes its `color-scheme`, and when the operating system switches. After changing it
-any other way, such as through an inline style, call `restyleElement()`.
-
-To pin a theme instead, name it in the workspace: `config.workspace.theme` for the viewer and every
-panel without a theme of its own, and `config.workspace.panels[id].theme` for one panel. Neither then
-follows the page. Both are part of a saved workspace and absent from it when unset. An application's
-own theme is selected the same way once the page carries its CSS.
+With none set the theme is `Pro`, which Perspective draws light or dark to match the page's CSS
+`color-scheme`, or the operating system when the page declares none. Perspective reads that when it
+draws, so call `restyleElement()` after changing it.
 
 `themes` lists the names in the status-bar picker. Include `Pro`: the viewer shows the first theme
 listed when the workspace names none. A map chart's tiles are its `plugin_config.map_tile_provider`
@@ -198,7 +192,7 @@ and follow neither the theme nor the page.
 
 ## Tables held in the browser
 
-A config without `ws_url` connects to nothing. The page creates its own worker with `perspective`,
+A config without `clients` connects to nothing. The page creates its own worker with `perspective`,
 Perspective's client module, exported from the bundle, and hands it to the panel:
 
 ```html
@@ -212,8 +206,8 @@ Perspective's client module, exported from the bundle, and hands it to the panel
 ```
 
 `load(client)` restores `config.workspace`, whether it was set before or is set later, and resolves once
-that is drawn. Panels given the same client share it. A panel that also has a `ws_url` shows tables of
-both; a panel config's `client` names one when they host the same table. Python cannot send a client, so
+that is drawn. Panels given the same client share it. A panel that also has `clients` shows tables of
+them all; a panel config's `client` names one when they host the same table. Python cannot send a client, so
 this is for page scripts and browser-only hosts such as the bundled Pyodide example; normal Python
 deployments should keep bulk data on Perspective's websocket.
 

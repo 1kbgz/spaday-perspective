@@ -60,7 +60,7 @@ layout = {
 
 panel = PerspectiveViewer(
     config={
-        "ws_url": "/perspective",
+        "clients": {"server": "/perspective"},
         "workspace": layout,
     },
     style="height: 32rem",

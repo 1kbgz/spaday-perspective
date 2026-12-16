@@ -11,7 +11,7 @@ from spaday_perspective import PerspectiveViewer
 panel = PerspectiveViewer(
     id="workspace",
     config={
-        "ws_url": "/perspective",
+        "clients": {"server": "/perspective"},
         "workspace": {
             "layout": {"type": "tab-layout", "tabs": ["trades"]},
             "panels": {"trades": {"table": "trades", "title": "Trades", "columns": ["symbol", "price"]}},
@@ -76,7 +76,7 @@ open_workspace = element("button").text("Open workspace").on(
             result="column_defaults_set",
         ),
         SetProp(by_id("workspace"), "config", {
-            "ws_url": "/perspective",
+            "clients": {"server": "/perspective"},
             "workspace": {
                 "layout": {"type": "tab-layout", "tabs": ["trades"]},
                 "panels": {"trades": {"table": "trades", "plugin": "Datagrid"}},
@@ -266,7 +266,7 @@ panel = PerspectiveViewer().compute(
     "config",
     obj(
         {
-            "ws_url": "/perspective",
+            "clients": {"server": "/perspective"},
             "workspace": cond(
                 eq(field("view"), "grouped"),
                 grouped_layout,
@@ -286,34 +286,36 @@ controls = element(
 Pass `store={"view": "blotter"}` to `serve()`. Changing the field restores only the new layout; it does
 not reconnect the table websocket.
 
-## Follow the page's light and dark modes
+## Set the theme
 
-Panels follow the CSS `color-scheme` where they are on the page, so switch it there:
+The theme is part of the workspace. Compute it from the same field as the rest of your page:
 
 ```python
-from spaday import ToggleField, cond, element, field
+from spaday import ToggleField, cond, element, field, obj
+from spaday_perspective import PerspectiveViewer, Theme
 
 toggle = element("button").text("Toggle theme").on("click", ToggleField("dark"))
-page = element("main", toggle, panel).compute("class", cond(field("dark"), "dashboard dark", "dashboard"))
+panel = PerspectiveViewer(id="workspace").compute(
+    "config",
+    obj(
+        {
+            "clients": {"server": "/perspective"},
+            "workspace": obj({"theme": cond(field("dark"), Theme.PRO_DARK, Theme.PRO_LIGHT), **layout}),
+        }
+    ),
+)
 ```
 
-```css
-.dashboard { color-scheme: light; }
-.dashboard.dark { color-scheme: dark; }
-```
-
-`wa-dark` and `wa-light` classes work without any CSS. Use `:root { color-scheme: light dark; }` to
-follow the operating system.
-
-To pin a theme, including one of your own whose CSS is on the page, name it in the workspace:
+Any Perspective theme name works, including one of your own whose CSS is on the page. Changing
+`config.workspace` restores all of it, so to keep what the user has changed, set the theme alone:
 
 ```python
-from spaday_perspective import Theme
+from spaday import Invoke, by_id
 
-config = {"ws_url": "/perspective", "workspace": {"theme": Theme.PRO_DARK, **layout}}
+Invoke(by_id("workspace"), "restoreWorkspace", {"theme": Theme.PRO_DARK})
 ```
 
-See [Themes](reference.md#themes) for one panel's theme and for changes the panel cannot see.
+A panel can have a theme of its own in `config.workspace.panels[id].theme`.
 
 ## Configure selection
 
@@ -324,7 +326,7 @@ from spaday_perspective import EditMode, PerspectiveViewer
 
 panel = PerspectiveViewer(
     config={
-        "ws_url": "/perspective",
+        "clients": {"server": "/perspective"},
         "workspace": {
             "layout": {"type": "tab-layout", "tabs": ["trades"]},
             "panels": {
@@ -365,6 +367,28 @@ panel.on(
 Give the wrapper `id="workspace"`. Serve the stored token back through `config["workspace"]` on
 the next load.
 
+## Show tables from several servers
+
+Name each server in `clients`, and name one on each panel:
+
+```python
+panel = PerspectiveViewer(
+    config={
+        "clients": {"shared": "/shared", "private": "/mine"},
+        "workspace": {
+            "layout": {"type": "tab-layout", "tabs": ["quotes", "orders"]},
+            "panels": {
+                "quotes": {"table": "quotes", "client": "shared"},
+                "orders": {"table": "orders", "client": "private"},
+            },
+        },
+    }
+)
+```
+
+Host each `perspective.Server` on its own websocket route. The servers can host tables of the same name.
+`saveWorkspace()` keeps each panel's `client`, and `addPanel` and `restore` take one too.
+
 ## Mirror a table into a local worker
 
 For tables that are read-heavy in the browser, mirror them client-side with a per-table
@@ -373,7 +397,7 @@ architecture — reads (scrolls, sorts, filters) stop round-tripping to Python:
 ```python
 panel = PerspectiveViewer(
     config={
-        "ws_url": "/perspective",
+        "clients": {"server": "/perspective"},
         "tables": [
             {"name": "trades", "architecture": "client-server", "index": "symbol"},
             "orders",  # plain entries stay on the server
