@@ -14,7 +14,11 @@ requirements-py:  ## install prerequisite python build requirements
 	uv pip install -r pyproject.toml --extra develop
 
 requirements-js:  ## install prerequisite javascript build requirements
+<<<<<<< before updating
 	cd js; pnpm install && pnpm exec playwright install --with-deps chromium webkit
+=======
+	cd js && pnpm install && pnpm exec playwright install
+>>>>>>> after updating
 
 requirements: requirements-js requirements-py  ## setup project for development
 
