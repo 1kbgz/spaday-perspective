@@ -1,6 +1,5 @@
 allowBuilds:
   esbuild: true
-<<<<<<< before updating
 minimumReleaseAgeExclude:
   - "@perspective-dev/client@5.13.0"
   - "@perspective-dev/server@5.13.0"
@@ -8,9 +7,7 @@ minimumReleaseAgeExclude:
   - "@perspective-dev/viewer-datagrid@5.13.0"
   - "@perspective-dev/viewer@5.13.0"
   - '@perspective-dev/viewer-summary@5.13.0'
-=======
 
 overrides:
   cross-spawn@6: "^6.0.10"
   shell-quote@1: "^1.11.0"
->>>>>>> after updating
